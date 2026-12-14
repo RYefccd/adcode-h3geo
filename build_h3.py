@@ -63,10 +63,22 @@ def iter_units(sample_path, source_path):
             yield str(feat["adcode"]), feat.get("name", ""), feat["geometry"]
 
 
-def candidate_cells(geom, res):
+def candidate_cells(geom_json, geom, res):
+    """召回完备化（v2.1）：center 格 ∪ overlap 格 ∪ 各自 ring1。
+
+    修复多岛屿/多碎片县的孤立相交碎片格召回缺口（DuckDB 对比实验实证 3 格：
+    香港离岛×2 + 彰武——碎片格 ≥4/7 采样点在县内却不邻任何中心格，
+    旧候选集（center ∪ ring1(center)）漏掉 → 点在县内会 miss）。
+    overlap 格本身不在旧候选集时，其 ring1 邻居经 expanded 循环自动补入。
+    """
     cells = set()
     try:
-        cells.update(h3.geo_to_cells(geom, res))
+        cells.update(h3.geo_to_cells(geom, res))                  # 中心命中格（原逻辑）
+    except Exception:
+        pass
+    try:
+        h3s = h3.geo_to_h3shape(json.loads(shapely.to_geojson(geom)))
+        cells.update(h3.polygon_to_cells_experimental(h3s, res, 'overlap'))   # overlap 召回
     except Exception:
         pass
     if not cells:
@@ -227,11 +239,13 @@ def main():
 
     # 极小单元先处理，避免被相邻大单元的边界投票抢占格子。
     units = []
+    geom_json_by_ad = {}
     for adcode, _name, geometry in iter_units(args.sample, args.source):
         g = shape(geometry)
         if not g.is_valid:
             g = make_valid(g)
         units.append((g.area, adcode, g))
+        geom_json_by_ad[adcode] = geometry
     units.sort(key=lambda x: x[0])
     geom_by_ad = {ad: g for _a, ad, g in units}
 
@@ -266,7 +280,7 @@ def main():
     n_units = len(units)
     for idx, (_area, adcode, geom) in enumerate(units):
         shapely.prepare(geom)
-        candidates = candidate_cells(geom, args.res)
+        candidates = candidate_cells(geom_json_by_ad[adcode], geom, args.res)
 
         # 阶段 1：格心判定
         pending = []
