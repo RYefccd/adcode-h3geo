@@ -1,7 +1,7 @@
-# adcode → H3 res 8 映射数据集
+# adcode → H3 多精度映射数据集（v2.0.0）
 
-> 全国「6 位 geohash 格子 → 区县 adcode」数据集的 H3 版本。用 H3 res 8 六边形网格替代 geohash6，输出 `h3 cell → adcode` 离线映射。
-> 场景：坐标转 H3 cell 后纯查表判定省/市/区。**结论：仅 res 8、GCJ-02 数值直喂、查询侧必须同系；不存父格列，父层级由应用侧 `h3.cell_to_parent` 现算。**
+> 全国「H3 格子 → 区县 adcode」数据集。v1 以 H3 res 8 替代 geohash6；**v2.0.0 主表多精度化：单表 `h3_adcode` 混存 res 8 全量（13,917,430 格）与 res 9 边界精化（62,062 子格），点查一条 SQL 由 res 大者优先**。
+> 场景：决策引擎 / 风控引擎策略编排的自定义节点——坐标转地理位置（ip2region 式内嵌查询，实测 2.4 µs/次）。**结论：GCJ-02 数值直喂同系自洽；主表单表单答案（res 大者优先），多 owner 分歧在 `h3_boundary_claims` 显式保留，静默合并禁用。**
 
 仓库定位：个人学习用途，代码与文档公开分享；数据来自公开数据源，仅供学习与验证。许可协议见 [§九](#九许可协议)（代码 MIT / 数据产物 CC BY 4.0 双许可）。
 
@@ -18,9 +18,10 @@
 | `data/adcode_geojson/` | 本地，不入 Git | DataV `_full.json` 缓存，**363 个文件**（1 全国 + 33 省 + 329 市，与 dim_adcode 层级数吻合；有 OSS 镜像 `oss://ryefccd/adcode/adcode_geojson/`） |
 | `data/admin_names.json` | 本地，不入 Git | adcode → 省/市/区名，2,874 条 |
 | `data/dim_adcode.json` | 本地，不入 Git | adcode 层级维表，3,236 条（33 省 + 329 市 + 2,874 区县） |
-| `data/h3_cells_res8.sqlite` | 产物，不入 Git | `h3_cells_res8` + `admin_names` + `dim_adcode` + `dataset_meta` |
-| `data/h3_cells_res8.json` | 产物，不入 Git | 同内容 JSON，含 `dim_adcode`，cell ID 用 15 位 hex 字符串 |
-| `data/h3_cells_res8.parquet` | 产物，不入 Git | `h3`(int64)、`adcode`、`boundary` 三列 |
+| `data/h3_adcode_v2.sqlite` | **产物（v2.0.0 当前版本）**，不入 Git | 多精度主表 `h3_adcode`（13,979,492 行 = res8 13,917,430 + res9 62,062）+ admin_names + dim_adcode + h3_boundary_claims + 兼容视图三件套 |
+| `data/h3_adcode_v2.json` | **产物（v2.0.0）**，不入 Git | 同内容交换格式（hex cell ID 自含分辨率：88=res8 / 89=res9） |
+| `data/h3_adcode_v2.parquet` | **产物（v2.0.0）**，不入 Git | 列式（h3/res/adcode/boundary/parent 六列） |
+| `data/h3_cells_res8.*`（v1.0 三件） | 归档 | v1.0 遗留产物，被 v2 取代（数据可通过 v2 兼容视图完整复现） |
 
 `data/` 整体被 `.gitignore` 忽略。换机器必须先复制源数据再重建。
 
@@ -28,10 +29,10 @@
 
 | 项 | 值 |
 |---|---|
-| 分辨率 | **res 8**（平均面积 0.737 km²，边长约 531 m） |
+| 分辨率 | **多精度**：res 8 全量（平均面积 0.737 km²）+ res 9 边界精化（仅 boundary=1 格的子格，62,062 个） |
 | 坐标系 | **GCJ-02 数值直喂**；H3 官方期望 WGS84，本库为同系自洽私有网格 |
 | H3 ID 存储 | SQLite `INTEGER`（实测_cell ID < 2^63）；JSON 用 hex 字符串避免 JS 丢精度 |
-| 父层级 | 不落库；应用侧 `h3.cell_to_parent(cell, 7)` |
+| 父层级 | H3 父层级不落库（应用侧现算）；**res9 行落 parent_h3/parent_adcode 两列**（指向其 res8 边界格与被精化的原声明）；行政层级走 `dim_adcode` |
 | 分辨率扩展 | 脚本保留 `--res`；本次只构建 8，不做 9 |
 | adcode 层级 | `dim_adcode` 维表已纳入产物（见第四节）；`admin_names` 只存名称 |
 
@@ -66,13 +67,36 @@ uv run tools/verify_h3.py
 
 # 6. 对拍（多供应商：selfcheck 零 Key 默认 / tencent / nominatim / amap，见 §七）
 AMAP_KEY=<你的高德Web服务Key> uv run tools/verify_sample.py
+
+# 7. v2 主表多精度化（v1.1 产物 → v2 数据集，纯重组零重新推导）
+uv run tools/build_v2.py
+# 输出 data/h3_adcode_v2.{sqlite,json,parquet}；内含断言：精化完整性 7/7 + 父链校验
 ```
 
 注意：必须用 `uv run build_h3.py`，不是 `uv run python build_h3.py`——后者不会读取 PEP 723 内联依赖。
 
 ## 四、表结构
 
+### v2.0.0 主表 `h3_adcode`（多精度，决策引擎大库映射表）
+
 ```sql
+CREATE TABLE h3_adcode (
+  h3 INTEGER PRIMARY KEY,      -- res8/res9 混存（H3 ID 自含分辨率位段，值域不相交）
+  res INTEGER NOT NULL,        -- 8 / 9
+  adcode TEXT NOT NULL,
+  boundary INTEGER NOT NULL,   -- 0=格心确凿 1=投票/force/缝隙继承
+  parent_h3 INTEGER,           -- 仅 res9 行：所属 res8 边界格
+  parent_adcode TEXT           -- 仅 res9 行：被精化的原声明 adcode
+);
+CREATE INDEX idx_h3_adcode_adcode ON h3_adcode(adcode);
+CREATE INDEX idx_h3_adcode_res ON h3_adcode(res);
+CREATE INDEX idx_h3_adcode_parent ON h3_adcode(parent_h3);
+CREATE VIEW h3_cells_res8 AS           -- v1 兼容视图（verify_h3.py 零改动通过）
+  SELECT h3, adcode, boundary FROM h3_adcode WHERE res = 8;
+CREATE VIEW h3_cells_res9_boundary AS
+  SELECT h3, adcode, parent_h3, parent_adcode, boundary FROM h3_adcode WHERE res = 9;
+CREATE VIEW v_h3_cells AS
+  SELECT h3, res, adcode, boundary FROM h3_adcode;
 CREATE TABLE admin_names (
   adcode TEXT PRIMARY KEY, province TEXT, city TEXT, district TEXT
 );
@@ -175,6 +199,21 @@ GROUP BY d.name;
 8. 先写 SQLite，再从 SQLite 流式生成 JSON，避免重复条目。
 
 ## 六、查询范式
+
+### v2 单表点查（推荐线上入口；一条 SQL，res 大者优先）
+
+```python
+import h3, sqlite3
+conn = sqlite3.connect('file:data/h3_adcode_v2.sqlite?mode=ro&immutable=1', uri=True)
+c9 = h3.latlng_to_cell(lat, lng, 9)
+c8 = h3.cell_to_parent(c9, 8)                # = latlng_to_cell(lat, lng, 8)
+row = conn.execute(
+    'SELECT res,adcode,boundary FROM h3_adcode WHERE h3 IN (?,?) ORDER BY res DESC LIMIT 1',
+    (h3.str_to_int(c9), h3.str_to_int(c8))).fetchone()
+# res=9 命中 → 边界精判；仅 res=8 → 常规；无行 → miss（海域/境外）
+```
+
+### v1 范式（兼容视图路径，语义等价）
 
 ```python
 import h3, sqlite3
@@ -280,6 +319,8 @@ else:                        # 边界格：精度下钻 + 分歧全貌
 | 边界格富集（v1.1，2026-12-14） | claims 16,730 行（8,866 主 + 7,864 备选 owner，每边界格主声明必有 ✓）；res9 子格 62,062 = 8,866×7 精确，未解析继承 2,809 |
 | res9 精度实证 | 澳门争议格 613633277321805823 → 7 子格 **6:1 分属花地玛/望德**——res8 force 归属在 res9 被几何修正 |
 | SQLite 点查延迟（immutable+mmap） | **2.4 µs/次**（含 admin_names JOIN，1 万次实测，2026-12-14）；⚠️ v_h3_cells 视图热路径 15.2 ms/次勿用 |
+| 决策引擎节点适配 | ip2region 式内嵌查询：immutable 只读 + 整库 mmap + 预编译语句；miss 仅海域/境外（README §六） |
+| v2.0.0 主表多精度化（2026-12-14） | 13,979,492 行（res8 13,917,430 + res9 62,062）；三断言全过（精化完整性 7/7 / 父链 / 总量）；verify_h3 零改动通过 + selfcheck 300 零分歧；构建 3m30s（纯重组零推导） |
 
 校验结果：
 
@@ -318,7 +359,15 @@ else:                        # 边界格：精度下钻 + 分歧全貌
 
 数据来源声明：县级 geometry 来自 [DataV.GeoJSON](http://datav.aliyun.com/portal/school/atlas/area_selector) 公开接口缓存（GCJ-02）；行政区划代码依据民政部《行政区划代码管理办法》（[国务院公报](https://www.gov.cn/gongbao/2025/issue_12226/202508/content_7036972.html)）。**DataV.GeoAtlas 的地图数据来源为高德开放平台**（[阿里云官方文档](https://help.aliyun.com/zh/datav/datav-7-0/user-guide/introduction-to-features-of-a-range-selector)），高德侧标注审图号 GS(2025)5996 号。本数据集为 GCJ-02 数值直喂的**同系自洽私有网格**，与 H3 官方 WGS84 网格不可互换；仅供学习与验证。**合规边界**：本库分发的三格式产物均为 `h3 → adcode` 映射（无原始几何坐标），原始 GeoJSON 不入 Git、不进 Release；正式对外分发前建议核对高德开放平台服务条款对衍生数据的约束。
 
-## 八、关联文档
+## 八、数据分发渠道（v2.0.0 起）
+
+| 渠道 | 内容 | 说明 |
+| --- | --- | --- |
+| GitHub Release | v1.0.0 / v1.1.0 产物 | 公开下载（CC BY 4.0） |
+| **OSS `oss://ryefccd/adcode/`** | **v2.0.0 起数据仅 OSS**（bucket 私有，需 AK）；`v1.1.0/` 四件亦已镜像 | 国内直连快；版本进路径不覆盖 |
+| GitHub 仓库 | **代码与文档 always GitHub**（main + duckdb-build 分支） | 数据不入 Git（.gitignore） |
+
+## 八·一、关联文档
 
 - [docs/geofence-h3-design.md](docs/geofence-h3-design.md)——围栏 / 站点的 H3 + GEOS 存查设计（层级不互斥、多 owner、priority 裁决）
 - [docs/tiny-unit-boundary-sampling.md](docs/tiny-unit-boundary-sampling.md)——极小单元 bbox 增采样兜底原理与 820003 实例
