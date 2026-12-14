@@ -15,7 +15,7 @@
 | `tools/verify_h3.py` | 脚本 | 计数、JSON/SQLite/Parquet 一致、dim 完整性、几何抽样校验 |
 | `tools/verify_sample.py` | 脚本 | 高德公开 regeo 抽样对拍（Key 走环境变量） |
 | `data/districts_raw.json` | 本地，不入 Git | 2,874 个县级 GeoJSON geometry（GCJ-02） |
-| `data/adcode_geojson/` | 本地，不入 Git | DataV `_full.json` 缓存，511 个文件（原 `data/raw/`） |
+| `data/adcode_geojson/` | 本地，不入 Git | DataV `_full.json` 缓存，**363 个文件**（1 全国 + 33 省 + 329 市，与 dim_adcode 层级数吻合；有 OSS 镜像 `oss://ryefccd/adcode/adcode_geojson/`） |
 | `data/admin_names.json` | 本地，不入 Git | adcode → 省/市/区名，2,874 条 |
 | `data/dim_adcode.json` | 本地，不入 Git | adcode 层级维表，3,236 条（33 省 + 329 市 + 2,874 区县） |
 | `data/h3_cells_res8.sqlite` | 产物，不入 Git | `h3_cells_res8` + `admin_names` + `dim_adcode` + `dataset_meta` |
