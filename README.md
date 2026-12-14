@@ -217,6 +217,45 @@ rows = conn.execute('SELECT res,adcode,boundary FROM v_h3_cells WHERE h3 IN (?,?
                      h3.str_to_int(h3.latlng_to_cell(lat, lng, 8)))).fetchall()
 ```
 
+决策引擎 / 风控引擎自定义节点（坐标 → 地理位置，ip2region 式内嵌查询）：
+
+**连接初始化（进程级一次）**——数据集文件构建后不变，`immutable` 免锁免 WAL，多进程/多线程安全：
+
+```python
+conn = sqlite3.connect('file:.../h3_cells_res8.sqlite?mode=ro&immutable=1', uri=True)
+conn.execute('PRAGMA query_only=1')
+conn.execute('PRAGMA mmap_size=614400000')    # 整库 mmap（604MB）
+cur = conn.cursor()                            # 预编译语句进程级复用
+```
+
+**节点决策链**（一次点查，实测 **2.4 µs/次** 含 admin_names JOIN，2026-12-14 一万次基准）：
+
+```python
+c8 = h3.latlng_to_cell(lat, lng, 8)            # GCJ-02 直喂（与库同系）
+row = cur.execute(
+    'SELECT n.province,n.city,n.district,n.adcode,c.boundary '
+    'FROM h3_cells_res8 c JOIN admin_names n ON c.adcode=n.adcode WHERE c.h3=?',
+    (h3.str_to_int(c8),)).fetchone()
+
+if row is None:              # miss：海域/境外（不在 2,874 县格内）→ 引擎默认策略
+    ...
+elif row['boundary'] == 0:   # 确凿归属（confidence=high）
+    ...
+else:                        # 边界格：精度下钻 + 分歧全貌
+    r9 = cur.execute('SELECT adcode,boundary FROM h3_cells_res9_boundary WHERE h3=?',
+                     (h3.str_to_int(h3.latlng_to_cell(lat, lng, 9)),)).fetchone()
+    if r9:                     # res9 子格精判（通常 boundary=0）
+        ...
+    claims = cur.execute(
+        'SELECT c.adcode,n.district,c.is_primary,c.vertex_votes '
+        'FROM h3_boundary_claims c JOIN admin_names n ON c.adcode=n.adcode WHERE c.h3=?',
+        ...).fetchall()        # 多候选（is_primary 优先）
+```
+
+**miss 分类**：海域/境外（坐标不在县格覆盖内）→ 引擎默认策略（跳过地理条件 / 用车辆注册属地）；res9 继承行（多边形缝隙）→ 边界带语义，按 claims 输出多候选。
+
+**热路径警告**：`v_h3_cells` 视图语义正确（双命中取 res=9）但实测 **15.2 ms/次**（ORDER BY res DESC 触发 UNION 分支物化）——**热路径用两段直查（主表 2.4 µs + res9 直查），视图仅 ad-hoc/分析用**。
+
 ## 七、质量锚点
 
 **2026-12-09 全量构建，已实测：**
@@ -240,8 +279,7 @@ rows = conn.execute('SELECT res,adcode,boundary FROM v_h3_cells WHERE h3 IN (?,?
 | verify_sample selfcheck 300 样本耗时 | 138 s（2026-12-14 实测；纯 Python 射线法逐点 bbox 扫描为瓶颈） |
 | 边界格富集（v1.1，2026-12-14） | claims 16,730 行（8,866 主 + 7,864 备选 owner，每边界格主声明必有 ✓）；res9 子格 62,062 = 8,866×7 精确，未解析继承 2,809 |
 | res9 精度实证 | 澳门争议格 613633277321805823 → 7 子格 **6:1 分属花地玛/望德**——res8 force 归属在 res9 被几何修正 |
-| verify_h3 校验耗时 | 50.1 s（2026-12-14 实测；三格式一致性 + 几何抽样 500+200） |
-| verify_sample selfcheck 300 样本耗时 | 138 s（2026-12-14 实测；纯 Python 射线法逐点 bbox 扫描为瓶颈） |
+| SQLite 点查延迟（immutable+mmap） | **2.4 µs/次**（含 admin_names JOIN，1 万次实测，2026-12-14）；⚠️ v_h3_cells 视图热路径 15.2 ms/次勿用 |
 
 校验结果：
 
