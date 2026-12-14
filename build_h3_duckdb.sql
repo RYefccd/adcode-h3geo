@@ -81,24 +81,22 @@ WHERE NOT EXISTS (SELECT 1 FROM center_claims cc
                   WHERE cc.adcode = c.adcode AND cc.h3 = c.h3);
 
 -- ⑤ 投票样本：格心 + 前 6 顶点
---    顶点精度通道（实测）：h3_cell_to_boundary_wkt 仅 6 位小数（~0.1m 舍入，曾致 3 格投票翻转）
---    → 改走 WKB → st_geomfromwkb → st_astext（全精度，与 Python 侧逐位一致）
+--    顶点精度通道（v2.2.x 终版）：st_pointn/st_x/st_y 直接从边界几何抽顶点——
+--    二进制双精度、无文本往返（WKT 正则解析的精度隐患与管线开销一并消除）；
+--    历史链条：h3_cell_to_boundary_wkt 6 位小数（曾致 6 格投票翻转）
+--    → WKB→st_astext→正则（全精度但绕文本）→ 本版直抽（与 Python 侧逐位一致）
 CREATE OR REPLACE TABLE vote_points AS
-WITH v AS (
-    SELECT b.adcode, b.area_rank, b.h3,
-           h3_cell_to_lat(b.h3) AS clat, h3_cell_to_lng(b.h3) AS clng,
-           st_astext(st_geomfromwkb(h3_cell_to_boundary_wkb(b.h3))) AS bwkt
-    FROM band_cells b
-), pts AS (
-    SELECT adcode, area_rank, h3, clat, clng,
-           list_slice(regexp_extract_all(bwkt, '(-?[0-9.]+) (-?[0-9.]+)'), 1, 6) AS vpairs
-    FROM v
-)
-SELECT adcode, area_rank, h3, clng AS px, clat AS py FROM pts
+SELECT adcode, area_rank, h3, clng AS px, clat AS py
+FROM (SELECT b.adcode, b.area_rank, b.h3,
+             h3_cell_to_lng(b.h3) AS clng, h3_cell_to_lat(b.h3) AS clat
+      FROM band_cells b)
 UNION ALL
 SELECT adcode, area_rank, h3,
-       CAST(split_part(vp, ' ', 1) AS DOUBLE), CAST(split_part(vp, ' ', 2) AS DOUBLE)
-FROM pts, unnest(vpairs) AS u(vp);
+       st_x(st_pointn(ring, i::INTEGER)), st_y(st_pointn(ring, i::INTEGER))
+FROM (SELECT b.adcode, b.area_rank, b.h3,
+             st_exteriorring(st_geomfromwkb(h3_cell_to_boundary_wkb(b.h3))) AS ring
+      FROM band_cells b) t,
+     (SELECT unnest(generate_series(1, 6)) AS i) g;
 
 -- ⑥ 投票判定（st_contains 与 shapely contains_xy 同为 GEOS，边界点语义一致）
 --    v2.1.1：物化全量票数表（vote_counts），供 tier-3 双网追踪（overlap ∪ vote≥1）
