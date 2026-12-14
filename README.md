@@ -381,7 +381,7 @@ else:                        # 边界格：精度下钻 + 分歧全貌
 | 渠道 | 内容 | 说明 |
 | --- | --- | --- |
 | GitHub Release | v1.0.0 / v1.1.0 产物 | 公开下载（CC BY 4.0） |
-| **OSS `oss://ryefccd/adcode/`** | **v2.0.0 起数据仅 OSS**（bucket 私有，需 AK）；`v1.1.0/` 四件、`v2.0.0/`、`v2.1.0/` 六件均已镜像 | 国内直连快；版本进路径不覆盖 |
+| **OSS `oss://ryefccd/adcode/`** | **v2.0.0 起数据仅 OSS**（bucket 私有，需 AK）；`v1.1.0/` 四件、`v2.0.0/`、`v2.1.0/`、`v2.2.0/` 六件均已镜像 | 国内直连快；版本进路径不覆盖 |
 | GitHub 仓库 | **代码与文档 always GitHub**（main + duckdb-build 分支） | 数据不入 Git（.gitignore） |
 
 ## 八·一、关联文档
