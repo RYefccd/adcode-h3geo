@@ -4,7 +4,12 @@
 # requires-python = ">=3.12"
 # dependencies = ["h3==4.5.1", "shapely==2.2.0", "pyarrow==26.0.1"]
 # ///
-"""校验 H3→adcode 产物：计数、JSON/SQLite 一致、几何抽样。"""
+"""校验 H3→adcode 产物：计数、JSON/SQLite 一致、几何抽样。
+
+v2-aware（2026-12-14）：SQLite 存在多精度主表 `h3_adcode`（res8+res9 全量）时按其
+全量行计数——行集与 v2 产物 JSON/Parquet 对齐（否则 res8 视图计数会与全精度
+JSON/Parquet 永久 False）。v1 产物无该表，自动回落 res8 视图，行为不变。
+"""
 import argparse
 import json
 import random
@@ -63,6 +68,10 @@ def main():
     q = lambda s: conn.execute(s).fetchone()[0]
     print("quick_check:", conn.execute("pragma quick_check").fetchone()[0])
     table = "h3_cells_res8"
+    if conn.execute(
+        "select count(*) from sqlite_master where type='table' and name='h3_adcode'"
+    ).fetchone()[0]:
+        table = "h3_adcode"   # v2 多精度主表：全量行（res8+res9），行集与 JSON/Parquet 对齐
     cells = q(f"select count(*) from {table}")
     names = q("select count(*) from admin_names")
     distinct = q(f"select count(distinct adcode) from {table}")
@@ -73,7 +82,7 @@ def main():
     missing = q(
         f"select count(*) from admin_names n left join {table} g on n.adcode=g.adcode where g.adcode is null"
     )
-    print(f"sqlite: cells={cells} names={names} distinct_adcodes={distinct} boundary={boundary} orphan={orphan} missing={missing}")
+    print(f"sqlite(table={table}): cells={cells} names={names} distinct_adcodes={distinct} boundary={boundary} orphan={orphan} missing={missing}")
     if missing:
         examples = conn.execute(
             f"select n.adcode from admin_names n left join {table} g on n.adcode=g.adcode where g.adcode is null limit 10"

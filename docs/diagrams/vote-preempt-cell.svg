@@ -65,5 +65,5 @@
   <text x="510" y="594" font-size="14" fill="#334155">　 裁决策略留给应用层</text>
 
   <!-- 底部结论 -->
-  <text x="480" y="638" text-anchor="middle" font-size="14" fill="#64748b">实测：8,866 个 boundary=1 格中 7,867 个（89%）属于这种形态</text>
+  <text x="480" y="638" text-anchor="middle" font-size="14" fill="#64748b">实测（v1.1 口径）：8,866 个 boundary=1 格中 7,867 个（89%）属于这种形态</text>
 </svg>

@@ -8,7 +8,8 @@
 --   ② stage-1 中心判定 = GEOS st_contains（平面直边语义，替换 libh3 CENTER 的球面解释）
 --      候选集 = libh3 overlap ∪ ring1 扩展（召回补偿）→ GEOS 逐格精判
 --   ③ 7 点投票（格心 + 6 顶点，GEOS contains 不含边界点）≥4 → boundary=1
---      已知残余：投票顶点经 boundary WKT 文本往返仅 6 位小数（~2cm 偏移）
+--      投票顶点已走全精度通道（WKB→st_astext；6 位小数旧版曾致 6 格投票翻转）
+--      已知残余：澳门 820003 格 GEOS 调用路径差 1 格（prepared vs 非 prepared）
 --   ④ 零格单元密集采样（div=20，contains 点）强制归属，boundary=1，REPLACE 覆盖
 -- 输入: data/districts_raw.json（DataV 县级 GeoJSON, GCJ-02）
 -- ============================================================================

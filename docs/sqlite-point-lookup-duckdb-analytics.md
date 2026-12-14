@@ -13,7 +13,7 @@
 | 典型延迟 | 单格主键查找，亚毫秒级 | 全表聚合秒级 | 不适合查询，需整体解析 |
 | 是否常驻线上服务 | 是 | 否 | 否 |
 
-依据：产物大小来自本机 `ls`，一致性由 `tools/verify_h3.py` 实测——SQLite / JSON / Parquet 均为 13,917,430 格、boundary=1 8,866 格。
+依据：产物大小来自本机 `ls`，一致性由 `tools/verify_h3.py` 实测——SQLite / JSON / Parquet 均为 13,917,432 格、boundary=1 8,868 格（v2.1.0）。
 
 ## 二、线上点查：SQLite
 

@@ -66,9 +66,10 @@ def iter_units(sample_path, source_path):
 def candidate_cells(geom_json, geom, res):
     """召回完备化（v2.1）：center 格 ∪ overlap 格 ∪ 各自 ring1。
 
-    修复多岛屿/多碎片县的孤立相交碎片格召回缺口（DuckDB 对比实验实证 3 格：
-    香港离岛×2 + 彰武——碎片格 ≥4/7 采样点在县内却不邻任何中心格，
-    旧候选集（center ∪ ring1(center)）漏掉 → 点在县内会 miss）。
+    修复多岛屿县的孤立碎片格召回缺口（DuckDB 分支对比实证 2 格，香港离岛：
+    碎片格 ≥4/7 采样点在县内，但不在任何中心格邻域 → 点在县内会 miss；
+    overlap 通道直接命中这 2 格）。彰武争议格经两侧全精度重放证伪：
+    7 点投票 3/7 <4，缺席是投票规则的正确结果，非召回缺口。
     overlap 格本身不在旧候选集时，其 ring1 邻居经 expanded 循环自动补入。
     """
     cells = set()

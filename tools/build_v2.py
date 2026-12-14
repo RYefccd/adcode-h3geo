@@ -4,9 +4,10 @@
 # requires-python = ">=3.12"
 # dependencies = ["h3==4.5.1", "pyarrow==26.0.1"]
 # ///
-"""build_v2.py — 主表多精度化：v1.1 SQLite → v2.0.0 数据集 h3_adcode。
+"""build_v2.py — 主表多精度化重组：构建产物 SQLite → v2 数据集 h3_adcode。
 
-输入：data/h3_cells_res8.sqlite（v1.1：res8 主表 13,917,430 + res9 精化 62,062）
+输入：data/h3_cells_res8.sqlite（build_h3.py + enrich_boundary.sql 产物：
+      h3_cells_res8 主表 + h3_cells_res9_boundary 精化表 + claims）
 输出：data/h3_adcode_v2.sqlite + .parquet + .json
 
 v2 主表 h3_adcode（决策引擎大库的映射表，载荷入名）：
@@ -16,11 +17,12 @@ v2 主表 h3_adcode（决策引擎大库的映射表，载荷入名）：
   parent_h3 / parent_adcode -- 仅 res9 行：所属 res8 格与其被精化的原声明
 
 兼容视图三件套（v1 消费者与 verify_h3.py 零改动）：
-  h3_cells_res8            = res8 切片（13,917,430 行）
-  h3_cells_res9_boundary   = res9 切片（含 parent 列，62,062 行）
+  h3_cells_res8            = res8 切片
+  h3_cells_res9_boundary   = res9 切片（含 parent 列）
   v_h3_cells               = 全量表别名
 
-数据完全来自 v1.1 已验证产物（本轮会话实测），零重新推导。
+数据完全来自上游已验证产物，零重新推导。
+断言期望值派生自源库实况（v2.1 起）——重组断言的本意是「零丢失」，不钉死历史快照。
 """
 import json
 import os
@@ -82,11 +84,13 @@ def build_sqlite():
         """
     )
 
-    # 校验（v2 专属）：行数 / 精化完整性 / 覆盖不变量
+    # 校验（v2.1 起）：期望值派生自源库实况——重组断言的本意是「源 → 目标零丢失」
+    src_res8 = conn.execute("SELECT count(*) FROM src.h3_cells_res8").fetchone()[0]
+    src_res9 = conn.execute("SELECT count(*) FROM src.h3_cells_res9_boundary").fetchone()[0]
     checks = {
-        "total_rows": 13_979_492,
-        "res8_rows": 13_917_430,
-        "res9_rows": 62_062,
+        "total_rows": src_res8 + src_res9,
+        "res8_rows": src_res8,
+        "res9_rows": src_res9,
     }
     got = {
         "total_rows": conn.execute("SELECT count(*) FROM h3_adcode").fetchone()[0],
@@ -116,21 +120,32 @@ def build_sqlite():
     ).fetchone()[0]
     assert bad2 == 0, f"父链破坏: {bad2} 个 res9 行的 parent 不是 boundary=1 res8 行"
 
+    src_meta = dict(conn.execute("SELECT key, value FROM src.dataset_meta").fetchall())
+    boundary_res8 = conn.execute(
+        "SELECT count(*) FROM h3_adcode WHERE res=8 AND boundary=1"
+    ).fetchone()[0]
+    src_claims = conn.execute("SELECT count(*) FROM src.h3_boundary_claims").fetchone()[0]
+    # 源库自证：build_h3.py 自报 meta 与落表行数互证
+    assert int(src_meta["cells"]) == src_res8, "src meta.cells 与 h3_cells_res8 行数不符"
+    assert int(src_meta["boundary_cells"]) == boundary_res8, (
+        "src meta.boundary_cells 与 res8 boundary=1 行数不符"
+    )
     conn.executemany(
         "INSERT OR REPLACE INTO dataset_meta VALUES (?,?)",
         [
-            ("version", "2.0.0"),
+            ("version", "2.1.0"),
             ("schema", "multiprecision (h3_adcode: res8 全量 + boundary=1 res9 精化)"),
-            ("cells", "13917430"),            # legacy 键：res8 行数
-            ("boundary_cells", "8866"),        # legacy 键
-            ("units", "2874"),
-            ("force_assigned_units", "1"),
-            ("dim_rows", "3236"),
-            ("total_rows", "13979492"),
-            ("res9_rows", "62062"),
-            ("boundary_claim_rows", "16730"),
+            ("cells", str(src_res8)),          # legacy 键：res8 行数
+            ("boundary_cells", str(boundary_res8)),  # legacy 键：res8 boundary=1 行数
+            ("units", src_meta["units"]),
+            ("force_assigned_units", src_meta["force_assigned_units"]),
+            ("dim_rows", src_meta["dim_rows"]),
+            ("total_rows", str(src_res8 + src_res9)),
+            ("res9_rows", str(src_res9)),
+            ("boundary_claim_rows", str(src_claims)),
             ("built_at", datetime.now(timezone.utc).strftime("%Y-%m-%d")),
-            ("algorithm", "multi-precision: res8 全量 + boundary=1 res9 精化（点查 res 大者优先）"),
+            ("algorithm", "multi-precision: res8 全量 + boundary=1 res9 精化"
+             "（点查 res 大者优先）；v2.1 候选召回完备化 center∪overlap∪ring1"),
         ],
     )
     conn.execute("ANALYZE")
