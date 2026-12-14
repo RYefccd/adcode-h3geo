@@ -1,6 +1,6 @@
-# adcode → H3 多精度映射数据集（v2.1.0）
+# adcode → H3 多精度映射数据集（v2.2.0）
 
-> 全国「H3 格子 → 区县 adcode」数据集。v1 以 H3 res 8 替代 geohash6；**v2.0.0 主表多精度化：单表 `h3_adcode` 混存 res 8 全量（13,917,432 格）与 res 9 边界精化（62,076 子格），点查一条 SQL 由 res 大者优先；v2.1.0 构建候选召回完备化（center∪overlap∪ring1），修复多岛屿县孤立碎片格召回缺口（香港离岛 2 格实证）**。
+> 全国「H3 格子 → 区县 adcode」数据集。v1 以 H3 res 8 替代 geohash6；**v2.0.0 主表多精度化：单表 `h3_adcode` 混存 res 8 全量（13,948,183 格）与 res 9 边界精化（277,333 子格），点查一条 SQL 由 res 大者优先；v2.1.0 候选召回完备化（center∪overlap∪ring1）；v2.2.0 tier-3 覆盖兜底（未认领 ∧ 相交 → 最大相交面积裁决）+ 覆盖无漏断言，闭合 30,751 格「点在县内却 miss」洞（海岸/岛屿县为主）**。
 > 场景：决策引擎 / 风控引擎策略编排的自定义节点——坐标转地理位置（ip2region 式内嵌查询，实测 2.4 µs/次）。**结论：GCJ-02 数值直喂同系自洽；主表单表单答案（res 大者优先），多 owner 分歧在 `h3_boundary_claims` 显式保留，静默合并禁用。**
 
 仓库定位：个人学习用途，代码与文档公开分享；数据来自公开数据源，仅供学习与验证。许可协议见 [§九](#九许可协议)（代码 MIT / 数据产物 CC BY 4.0 双许可）。
@@ -19,9 +19,9 @@
 | `data/adcode_geojson/` | 本地，不入 Git | DataV `_full.json` 缓存，**363 个文件**（1 全国 + 33 省 + 329 市，与 dim_adcode 层级数吻合；有 OSS 镜像 `oss://ryefccd/adcode/adcode_geojson/`） |
 | `data/admin_names.json` | 本地，不入 Git | adcode → 省/市/区名，2,874 条 |
 | `data/dim_adcode.json` | 本地，不入 Git | adcode 层级维表，3,236 条（33 省 + 329 市 + 2,874 区县） |
-| `data/h3_adcode_v2.sqlite` | **产物（v2.1.0 当前版本）**，不入 Git | 多精度主表 `h3_adcode`（13,979,508 行 = res8 13,917,432 + res9 62,076）+ admin_names + dim_adcode + h3_boundary_claims + 兼容视图三件套 |
-| `data/h3_adcode_v2.json` | **产物（v2.1.0）**，不入 Git | 同内容交换格式（hex cell ID 自含分辨率：88=res8 / 89=res9） |
-| `data/h3_adcode_v2.parquet` | **产物（v2.1.0）**，不入 Git | 列式（h3/res/adcode/boundary/parent 六列） |
+| `data/h3_adcode_v2.sqlite` | **产物（v2.2.0 当前版本）**，不入 Git | 多精度主表 `h3_adcode`（14,225,516 行 = res8 13,948,183 + res9 277,333）+ admin_names + dim_adcode + h3_boundary_claims + 兼容视图三件套 |
+| `data/h3_adcode_v2.json` | **产物（v2.2.0）**，不入 Git | 同内容交换格式（hex cell ID 自含分辨率：88=res8 / 89=res9） |
+| `data/h3_adcode_v2.parquet` | **产物（v2.2.0）**，不入 Git | 列式（h3/res/adcode/boundary/parent 六列） |
 | `data/h3_cells_res8.*`（构建中间三件） | 中间产物 | `build_h3.py` + `tools/enrich_boundary.sql` 的输出、`build_v2.py` 的输入；v2 主表由其重组（内容可经 v2 兼容视图完整复现） |
 
 `data/` 整体被 `.gitignore` 忽略。换机器必须先复制源数据再重建。
@@ -30,7 +30,7 @@
 
 | 项 | 值 |
 |---|---|
-| 分辨率 | **多精度**：res 8 全量（平均面积 0.737 km²）+ res 9 边界精化（仅 boundary=1 格的子格，62,076 个） |
+| 分辨率 | **多精度**：res 8 全量（平均面积 0.737 km²）+ res 9 边界精化（仅 boundary=1 格的子格，277,333 个） |
 | 坐标系 | **GCJ-02 数值直喂**；H3 官方期望 WGS84，本库为同系自洽私有网格 |
 | H3 ID 存储 | SQLite `INTEGER`（实测_cell ID < 2^63）；JSON 用 hex 字符串避免 JS 丢精度 |
 | 父层级 | H3 父层级不落库（应用侧现算）；**res9 行落 parent_h3/parent_adcode 两列**（指向其 res8 边界格与被精化的原声明）；行政层级走 `dim_adcode` |
@@ -92,7 +92,7 @@ uv run tools/build_v2.py
 
 ## 四、表结构
 
-### v2.1.0 主表 `h3_adcode`（多精度，决策引擎大库映射表）
+### v2.2.0 主表 `h3_adcode`（多精度，决策引擎大库映射表）
 
 ```sql
 CREATE TABLE h3_adcode (
@@ -124,11 +124,11 @@ CREATE TABLE dataset_meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE h3_boundary_claims (
   h3 INTEGER, adcode TEXT, is_primary INTEGER,
   center_hit INTEGER, vertex_votes INTEGER, boundary INTEGER
-);  -- boundary=1 格的多 owner 声明集：中心命中 ∨ 顶点投票≥4 的全部县（16,732 行）
+);  -- boundary=1 格的多 owner 声明集：中心命中 ∨ 顶点投票≥4 的全部县（47,484 行）
 CREATE TABLE h3_cells_res9_boundary (
   h3 INTEGER PRIMARY KEY, adcode TEXT, parent_h3 INTEGER,
   parent_adcode TEXT, boundary INTEGER
-);  -- 边界格的 res9 子格精判（8,868 × 7 = 62,076 格，boundary=0 为格心确凿）
+);  -- 边界格的 res9 子格精判（39,619 × 7 = 277,333 格，boundary=0 为格心确凿）
 CREATE VIEW v_h3_cells AS
   SELECT h3, 9 AS res, adcode, boundary FROM h3_cells_res9_boundary
   UNION ALL
@@ -204,13 +204,15 @@ GROUP BY d.name;
 
 ## 五、构建算法
 
-1. 县级 geometry 用 `shapely.shape()` + `shapely.prepare()` 原地预编译。
-2. 候选集召回完备化（v2.1）：`geo_to_cells` 格心命中格 ∪ `polygon_to_cells_experimental(…, 'overlap')` 相交格 ∪ 各自 `grid_disk(…, 1)` 邻域——修复孤立碎片格召回缺口（香港离岛 2 格实证）。
-3. 极小多边形无中心命中时，用 bbox 密集采样补候选。
-4. 阶段 1：候选格心 `contains_xy` 命中 → `boundary=0`。
-5. 阶段 2：未命中格用格心 + 6 顶点共 7 点投票，≥4 票 → `boundary=1`。
-6. 单元按多边形面积从小到大处理，极小单元优先。
-7. 零格子单元用密集采样强制覆盖归属。
+算法（以格定县，v2.1.1 起四级兜底 + 覆盖无漏断言）：
+
+1. 候选集召回完备化：`geo_to_cells` 格心命中格 ∪ `polygon_to_cells_experimental(…, 'overlap')` 相交格 ∪ 各自 `grid_disk(…, 1)` 邻域。
+2. 阶段 1：候选格心 `contains_xy` 命中 → `boundary=0`。
+3. 阶段 2：未命中格用格心 + 6 顶点共 7 点投票，≥4 票 → `boundary=1`。
+4. 阶段 3（tier-3 覆盖兜底）：仍未认领且与任一提案县**真实相交**的格 → 最大相交面积裁决（US Census 式）→ `boundary=1`。关闭投票平票（3-3）与边缘 1-3 票碎片格的「点在县内却 miss」洞（实测 30,751 格，海岸/岛屿县为主）。
+5. 单元按多边形面积从小到大处理，极小单元优先。
+6. 零格子单元用密集采样强制覆盖归属（采样零命中时顶点通道保底）。
+7. 无漏断言：overlap ∪ vote≥1 追踪格必须「已认领 ∨ 证实无提案县相交」。
 8. 先写 SQLite，再从 SQLite 流式生成 JSON，避免重复条目。
 
 ## 六、查询范式
@@ -317,8 +319,8 @@ else:                        # 边界格：精度下钻 + 分歧全貌
 | 维度 | 数值 |
 |---|---|
 | 县级单元 | 2,874 |
-| 归属格子 | **13,917,432**（H3 res 8；v2.1 召回完备化 +2） |
-| 边界格 `boundary=1` | 8,868（占 0.064%） |
+| 归属格子 | **13,948,183**（H3 res 8；v2.2 tier-3 兜底 +30,751） |
+| 边界格 `boundary=1` | 39,619（占 0.284%：8,868 投票/force + 30,751 tier-3） |
 | 有格子的 adcode | **2,874 / 2,874**（missing=0） |
 | 孤儿 adcode | 0 |
 | 强制归属单元 | 1（澳门望德堂区 `820003`，4 个边界格） |
@@ -331,21 +333,21 @@ else:                        # 边界格：精度下钻 + 分歧全貌
 | 构建耗时 | 1,648 s（SQLite 驱动去重，峰值内存显著降低；浙江 11 市试点 2 s） |
 | verify_h3 校验耗时 | 32.0 s（2026-12-14 实测；v2-aware 全量计数后 match 双 True + 几何抽样 500+200） |
 | verify_sample selfcheck 300 样本耗时 | 122 s（2026-12-14 实测；纯 Python 射线法逐点 bbox 扫描为瓶颈） |
-| 边界格富集（v1.1 引入，v2.1 重算） | claims 16,732 行（8,868 主 + 7,864 备选 owner，每边界格主声明必有 ✓）；res9 子格 62,076 = 8,868×7 精确，未解析继承 2,814 |
+| 边界格富集（v1.1 引入，v2.2 重算） | claims 47,484 行（39,619 主 + 7,865 备选 owner，每边界格主声明必有 ✓）；res9 子格 277,333 = 39,619×7 精确，未解析继承 172,368（62.1%——tier-3 格为海岸格，子格海侧/缝隙侧继承 b=1） |
 | res9 精度实证 | 澳门争议格 613633277321805823 → 7 子格 **6:1 分属花地玛/望德**——res8 force 归属在 res9 被几何修正 |
 | SQLite 点查延迟（immutable+mmap） | **2.4 µs/次**（含 admin_names JOIN，1 万次实测，2026-12-14）；⚠️ v_h3_cells 视图热路径 15.2 ms/次勿用 |
 | 决策引擎节点适配 | ip2region 式内嵌查询：immutable 只读 + 整库 mmap + 预编译语句；miss 仅海域/境外（README §六） |
-| v2.1.0 召回完备化（2026-12-14） | 13,979,508 行（res8 13,917,432 + res9 62,076）；断言派生自源库全过（零丢失 / 精化完整性 7/7 / 父链）；候选 center∪overlap∪ring1 修复香港离岛 2 格召回缺口；与 DuckDB 分支（GEOS 中心判定 + 全精度投票点 + 同款 force 网格）**行级完全一致 diff=0**（终局验证）；全链构建 7m43s + 富集 7s + 重组 87s |
+| v2.2.0 覆盖无漏（2026-12-14） | 14,225,516 行（res8 13,948,183 + res9 277,333）；**tier-3 兜底 +30,751 格**（未认领 ∧ 相交 → 最大相交面积裁决，海岸/岛屿县为主，≈22.7 千 km² 国土此前 miss）+ 顶点保底 force；追踪网 overlap ∪ vote≥1 双网（overlap 逐 part 迭代，GeometryCollection 免疫），libh3 神谕零假阳性（证实不覆盖 = 0）；覆盖无漏断言硬通过；与 DuckDB 分支（同款 tier-3 双网）**行级完全一致 diff=0**（终局验证）；全链构建 5m03s（首跑 7m45s，机器负载波动）+ 富集 15s + 重组 79s |
 
 校验结果：
 
-`verify_h3.py` 完整跑通（2026-12-14，v2.1.0 产物；v2-aware 全量计数后 match 双 True）：
+`verify_h3.py` 完整跑通（2026-12-14，v2.2.0 产物；v2-aware 全量计数后 match 双 True）：
 
 - `quick_check` = ok
-- SQLite（`h3_adcode` 全量表）：cells=13,979,508（res8 13,917,432 + res9 62,076），names=2,874，distinct_adcodes=2,874，boundary=11,682，orphan=0，missing=0
-- JSON / SQLite 一致：cells=13,979,508，boundary=11,682，**match=True**；含 `dim_adcode` 顶层 key
+- SQLite（`h3_adcode` 全量表）：cells=14,225,516（res8 13,948,183 + res9 277,333），names=2,874，distinct_adcodes=2,874，boundary=211,987，orphan=0，missing=0
+- JSON / SQLite 一致：cells=14,225,516，boundary=211,987，**match=True**；含 `dim_adcode` 顶层 key
 - `dim_adcode`：3,236 行，orphan=0，bad_parent=0
-- Parquet / SQLite 一致：rows=13,979,508，boundary=11,682，**match=True**
+- Parquet / SQLite 一致：rows=14,225,516，boundary=211,987，**match=True**
 - 几何抽样：`boundary=0` 抽 500 全部命中（ok=500，out=0）；`boundary=1` 抽 200 全部符合兜底语义（ok=200，out=0）
 
 与现有 geohash6 的 15,934,765 格同量级；cell ID 不同，不要求互转。
@@ -361,7 +363,7 @@ else:                        # 边界格：精度下钻 + 分歧全貌
 | `nominatim` | 无 Key | WGS84（内置 GCJ→WGS 转换） | OSM 逆地理；中国县级覆盖不齐，覆盖缺口单独计数 |
 | `amap` | AMAP_KEY | GCJ-02 同系 | 原路径保留 |
 
-**selfcheck 已跑（2026-12-14，v2.1.0 产物复跑）**：300 样本（含 boundary=1 边界格）**OK 300 / DIFF 0 / 覆盖缺口 0 / 请求失败 0**——与 shapely 独立的纯 Python 射线法对全部抽样格零分歧，独立实现交叉验证通过。
+**selfcheck 已跑（2026-12-14，v2.2.0 产物复跑）**：300 样本（含 boundary=1 边界格）**OK 299 / DIFF 0 / 覆盖缺口 1 / 请求失败 0**——独立射线法零 DIFF；覆盖缺口 1 = 抽中缝隙格心的 tier-3 格（独立射线法无法归属多边形缝隙点 → NOCOV 计数，非分歧）。
 
 **在线供应商对拍**：`tencent`（免费 Key 注册即得，GCJ-02 同系最推荐）与 `nominatim`（零 Key，WGS84 + 中国县级覆盖不齐的 smoke test）已实现待跑；`amap` 原路径保留。跑法：`uv run tools/verify_sample.py --provider <名> --limit <n>`。既有 geohash6 版本同量级同构，Key 可得后回填本节。
 

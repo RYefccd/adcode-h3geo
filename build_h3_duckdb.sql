@@ -101,16 +101,19 @@ SELECT adcode, area_rank, h3,
 FROM pts, unnest(vpairs) AS u(vp);
 
 -- ⑥ 投票判定（st_contains 与 shapely contains_xy 同为 GEOS，边界点语义一致）
-CREATE OR REPLACE TABLE vote_claims AS
+--    v2.1.1：物化全量票数表（vote_counts），供 tier-3 双网追踪（overlap ∪ vote≥1）
+CREATE OR REPLACE TABLE vote_counts AS
 WITH hits AS (
     SELECT vp.adcode, vp.area_rank, vp.h3,
            st_contains(u.geom, CAST(st_point(vp.px, vp.py) AS GEOMETRY)) AS hit
     FROM vote_points vp JOIN units u USING (adcode)
 )
+SELECT adcode, area_rank, h3, sum(CASE WHEN hit THEN 1 ELSE 0 END) AS votes
+FROM hits GROUP BY adcode, area_rank, h3;
+
+CREATE OR REPLACE TABLE vote_claims AS
 SELECT adcode, area_rank, h3, 1 AS boundary
-FROM hits
-GROUP BY adcode, area_rank, h3
-HAVING sum(CASE WHEN hit THEN 1 ELSE 0 END) >= 4;
+FROM vote_counts WHERE votes >= 4;
 
 -- ⑦ 每格取面积名次最小声明（= 面积升序先到先得）
 CREATE OR REPLACE TABLE final AS
@@ -121,6 +124,33 @@ SELECT h3, adcode, boundary FROM (
           UNION ALL
           SELECT adcode, area_rank, h3, boundary FROM vote_claims)
 ) WHERE rn = 1;
+
+-- ⑦.5 tier-3 覆盖兜底（v2.1.1 无漏保证）：overlap 神谕中未被任何声明认领的格
+--      → 真实相交过滤（st_intersects）+ 最大相交面积裁决（US Census 式，boundary=1）
+--      关闭投票平票与边缘 1-3 票碎片格的「点在县内却 miss」洞；⑧ force 仍可覆盖
+CREATE OR REPLACE TABLE tier3_cells AS
+WITH tracked AS (
+    SELECT adcode, area_rank, h3 FROM overlap_cells
+    UNION
+    SELECT adcode, area_rank, h3 FROM vote_counts WHERE votes >= 1
+), uncovered AS (
+    SELECT DISTINCT t.adcode, t.area_rank, t.h3
+    FROM tracked t
+    WHERE NOT EXISTS (SELECT 1 FROM final f WHERE f.h3 = t.h3)
+), judged AS (
+    SELECT uc.adcode, uc.h3, uc.area_rank,
+           st_intersects(u.geom, CAST(st_geomfromwkb(h3_cell_to_boundary_wkb(uc.h3)) AS GEOMETRY)) AS hit,
+           st_area(st_intersection(u.geom, CAST(st_geomfromwkb(h3_cell_to_boundary_wkb(uc.h3)) AS GEOMETRY))) AS a
+    FROM uncovered uc JOIN units u USING (adcode)
+)
+SELECT h3, adcode, 1 AS boundary FROM (
+    SELECT h3, adcode, boundary, a, area_rank,
+           row_number() OVER (PARTITION BY h3 ORDER BY a DESC, area_rank ASC) AS rn
+    FROM (SELECT h3, adcode, 1 AS boundary, a, area_rank FROM judged WHERE hit)
+) WHERE rn = 1;
+
+INSERT INTO final (h3, adcode, boundary)
+SELECT h3, adcode, boundary FROM tier3_cells;
 
 -- ⑧ 零格单元强制归属（bbox 密集采样 div=20；点命中 → 格；覆盖邻居声明）
 --    网格与 build_h3.py force_sample_cells 同款：地理步进直至 bbox 边界
@@ -166,11 +196,24 @@ DELETE FROM final WHERE h3 IN (SELECT h3 FROM force_cells);
 INSERT INTO final (h3, adcode, boundary)
 SELECT h3, adcode, boundary FROM force_cells;
 
+-- ⑧.5 覆盖无漏断言：overlap 神谕内「未认领 ∧ 真实相交」必须为 0
+--      （未认领追踪格可 >0 = libh3 overlap 假阳性/海域边角；相交违例必须 = 0）
+CREATE OR REPLACE TEMP TABLE residual AS
+SELECT DISTINCT o.adcode, o.h3
+FROM overlap_cells o
+WHERE NOT EXISTS (SELECT 1 FROM final f WHERE f.h3 = o.h3);
+SELECT '=== 覆盖无漏断言 ===' AS note;
+SELECT (SELECT count(*) FROM residual) AS 未认领追踪格,
+       (SELECT count(*) FROM residual r JOIN units u USING (adcode)
+         WHERE st_intersects(u.geom,
+               CAST(st_geomfromwkb(h3_cell_to_boundary_wkb(r.h3)) AS GEOMETRY))) AS 相交违例;
+
 -- ⑨ 统计 + 导出
 SELECT '=== DuckDB 分支构建统计 ===' AS note;
 SELECT count(*) AS cells, sum(boundary) AS boundary_cells,
        count(DISTINCT adcode) AS adcodes,
-       (SELECT count(*) FROM missing_units) AS force_units
+       (SELECT count(*) FROM missing_units) AS force_units,
+       (SELECT count(*) FROM tier3_cells) AS tier3_cells
 FROM final;
 
 COPY (SELECT h3, adcode, CAST(boundary AS INTEGER) AS boundary

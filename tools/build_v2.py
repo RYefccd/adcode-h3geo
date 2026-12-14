@@ -133,7 +133,7 @@ def build_sqlite():
     conn.executemany(
         "INSERT OR REPLACE INTO dataset_meta VALUES (?,?)",
         [
-            ("version", "2.1.0"),
+            ("version", "2.2.0"),
             ("schema", "multiprecision (h3_adcode: res8 全量 + boundary=1 res9 精化)"),
             ("cells", str(src_res8)),          # legacy 键：res8 行数
             ("boundary_cells", str(boundary_res8)),  # legacy 键：res8 boundary=1 行数
@@ -143,9 +143,11 @@ def build_sqlite():
             ("total_rows", str(src_res8 + src_res9)),
             ("res9_rows", str(src_res9)),
             ("boundary_claim_rows", str(src_claims)),
+            ("tier3_cells", src_meta.get("tier3_cells", "0")),
             ("built_at", datetime.now(timezone.utc).strftime("%Y-%m-%d")),
             ("algorithm", "multi-precision: res8 全量 + boundary=1 res9 精化"
-             "（点查 res 大者优先）；v2.1 候选召回完备化 center∪overlap∪ring1"),
+             "（点查 res 大者优先）；候选召回完备化 center∪overlap∪ring1；"
+             "tier-3 覆盖兜底（未认领∧相交 → 最大相交面积裁决）+ 覆盖无漏断言"),
         ],
     )
     conn.execute("ANALYZE")
