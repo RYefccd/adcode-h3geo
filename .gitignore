@@ -1,0 +1,17 @@
+# 数据全部本地化，不纳入版本控制
+data/*
+!data/.gitkeep
+
+# Python 缓存与虚拟环境
+__pycache__/
+**/*.pyc
+.venv/
+
+# 本地密钥与环境变量
+.env
+.env.*
+secrets/
+
+# 编辑器 / 系统文件
+.DS_Store
+Thumbs.db

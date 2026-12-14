@@ -1,0 +1,237 @@
+# adcode → H3 res 8 映射数据集
+
+> 全国「6 位 geohash 格子 → 区县 adcode」数据集的 H3 版本。用 H3 res 8 六边形网格替代 geohash6，输出 `h3 cell → adcode` 离线映射。
+> 场景：坐标转 H3 cell 后纯查表判定省/市/区。**结论：仅 res 8、GCJ-02 数值直喂、查询侧必须同系；不存父格列，父层级由应用侧 `h3.cell_to_parent` 现算。**
+
+仓库定位：个人学习用途，代码与文档公开分享；数据来自公开数据源，仅供学习与验证。许可协议见 [§九](#九许可协议)（代码 MIT / 数据产物 CC BY 4.0 双许可）。
+
+## 一、文件清单
+
+| 文件 | 状态 | 内容 |
+|---|---|---|
+| `build_h3.py` | 脚本 | 构建 res 8 映射（PEP 723 内联依赖） |
+| `tools/export_admin_names.py` | 脚本 | 从源 sqlite 导出 `admin_names.json` |
+| `tools/export_dim_adcode.py` | 脚本 | 从 `districts_raw.json` + `admin_names.json` 导出 `dim_adcode.json` |
+| `tools/verify_h3.py` | 脚本 | 计数、JSON/SQLite/Parquet 一致、dim 完整性、几何抽样校验 |
+| `tools/verify_sample.py` | 脚本 | 高德公开 regeo 抽样对拍（Key 走环境变量） |
+| `data/districts_raw.json` | 本地，不入 Git | 2,874 个县级 GeoJSON geometry（GCJ-02） |
+| `data/adcode_geojson/` | 本地，不入 Git | DataV `_full.json` 缓存，511 个文件（原 `data/raw/`） |
+| `data/admin_names.json` | 本地，不入 Git | adcode → 省/市/区名，2,874 条 |
+| `data/dim_adcode.json` | 本地，不入 Git | adcode 层级维表，3,236 条（33 省 + 329 市 + 2,874 区县） |
+| `data/h3_cells_res8.sqlite` | 产物，不入 Git | `h3_cells_res8` + `admin_names` + `dim_adcode` + `dataset_meta` |
+| `data/h3_cells_res8.json` | 产物，不入 Git | 同内容 JSON，含 `dim_adcode`，cell ID 用 15 位 hex 字符串 |
+| `data/h3_cells_res8.parquet` | 产物，不入 Git | `h3`(int64)、`adcode`、`boundary` 三列 |
+
+`data/` 整体被 `.gitignore` 忽略。换机器必须先复制源数据再重建。
+
+## 二、关键约定
+
+| 项 | 值 |
+|---|---|
+| 分辨率 | **res 8**（平均面积 0.737 km²，边长约 531 m） |
+| 坐标系 | **GCJ-02 数值直喂**；H3 官方期望 WGS84，本库为同系自洽私有网格 |
+| H3 ID 存储 | SQLite `INTEGER`（实测_cell ID < 2^63）；JSON 用 hex 字符串避免 JS 丢精度 |
+| 父层级 | 不落库；应用侧 `h3.cell_to_parent(cell, 7)` |
+| 分辨率扩展 | 脚本保留 `--res`；本次只构建 8，不做 9 |
+| adcode 层级 | `dim_adcode` 维表已纳入产物（见第四节）；`admin_names` 只存名称 |
+
+## 三、重建流程
+
+```bash
+cd /d/dataset/adcode-h3geo
+
+# 1. 复制源数据（仅需一次）
+cp /d/dataset/adcode-geohash/data/districts_raw.json data/
+cp -r /d/dataset/adcode-geohash/data/adcode_geojson data/adcode_geojson
+
+# 2. 导出名称表
+uv run tools/export_admin_names.py \
+  --source 'D:/dataset/adcode-geohash/data/geohash6_district.sqlite' \
+  --out data/admin_names.json
+uv run tools/export_dim_adcode.py
+
+# 3. 试点（浙江 11 个地级市）
+uv run build_h3.py --res 8 \
+  --sample 'D:/dataset/adcode-geohash/data/test_zhejiang.json' \
+  --out-sqlite data/pilot_res8.sqlite --out-json data/pilot_res8.json
+uv run tools/verify_h3.py \
+  --sqlite data/pilot_res8.sqlite --json data/pilot_res8.json \
+  --sample 'D:/dataset/adcode-geohash/test_zhejiang.json'
+
+# 4. 全量构建（同时生成 sqlite / json / parquet）
+uv run build_h3.py --res 8
+
+# 5. 校验
+uv run tools/verify_h3.py
+
+# 6. 可选：高德公开 regeo 对拍（需 AMAP_KEY；**暂缓执行，待 Key 可得**，见 §七 外部对拍状态）
+AMAP_KEY=<你的高德Web服务Key> uv run tools/verify_sample.py
+```
+
+注意：必须用 `uv run build_h3.py`，不是 `uv run python build_h3.py`——后者不会读取 PEP 723 内联依赖。
+
+## 四、表结构
+
+```sql
+CREATE TABLE admin_names (
+  adcode TEXT PRIMARY KEY, province TEXT, city TEXT, district TEXT
+);
+CREATE TABLE h3_cells_res8 (
+  h3 INTEGER PRIMARY KEY, adcode TEXT NOT NULL, boundary INTEGER NOT NULL
+);
+CREATE INDEX idx_res8_adcode ON h3_cells_res8(adcode);
+CREATE TABLE dataset_meta (key TEXT PRIMARY KEY, value TEXT);
+```
+
+`boundary`：
+
+- `0` = 格心判定命中，归属确凿；
+- `1` = 格心未命中，靠格心 + 6 顶点多数票（≥4）归属，边界带格，消费方可降级。
+
+### adcode 层级维表（已纳入产物）
+
+`admin_names` 只存 `adcode → 省/市/区名`。本库同时输出 `dim_adcode`，用于按父级汇总、按层级筛选，以及处理直辖市、省直辖县等例外。实测 3,236 行：33 省 + 329 市 + 2,874 区县。
+
+```sql
+CREATE TABLE dim_adcode (
+  adcode        TEXT PRIMARY KEY,   -- 6 位县级 / 9 位乡级，文本存
+  name          TEXT NOT NULL,
+  level         INTEGER NOT NULL,   -- 1省 2市 3 区/县 4乡/街道
+  parent_adcode TEXT,               -- 自关联父级
+  province_code TEXT,               -- 冗余：所属省，便于按省汇总
+  city_code     TEXT,               -- 冗余：所属市；直辖市/省直辖县可等于省码或为空
+  full_name     TEXT,               -- '广东省/深圳市/福田区'
+  data_version  TEXT,               -- 民政部 / DataV 数据版本
+  valid_from    TEXT,
+  valid_to      TEXT
+);
+CREATE INDEX idx_dim_adcode_parent ON dim_adcode(parent_adcode);
+CREATE INDEX idx_dim_adcode_province ON dim_adcode(province_code);
+```
+
+示例行：
+
+| adcode | name | level | parent_adcode | province_code | city_code |
+| --- | --- | --- | --- | --- | --- |
+| `440000` | 广东省 | 1 | NULL | 440000 | NULL |
+| `440300` | 深圳市 | 2 | 440000 | 440000 | 440300 |
+| `440304` | 福田区 | 3 | 440300 | 440000 | 440300 |
+| `110101` | 东城区 | 3 | 110000 | 110000 | NULL |
+| `429004` | 仙桃市 | 3 | 420000 | 420000 | NULL |
+
+层级规则（**官方文档**）：省级后 4 位 `0000`，地级后 2 位 `00`，县级 6 位全有；乡级 9 位＝前 6 位县级＋3 位乡级。依据民政部《行政区划代码管理办法》第七至第十条（[国务院公报](https://www.gov.cn/gongbao/2025/issue_12226/202508/content_7036972.html)）。
+
+用显式 `parent_adcode` 而不是只靠前缀截取，原因是前缀法有几类例外：北京/上海/天津/重庆的区县直接挂省，中间层是汇总码；省直辖县（第 3–4 位为 `90`）不属于任何地级市；东莞、中山等无区县的地级市会补 `99` 占位码；台湾、香港、澳门只有省级。按前缀推导在这些场景会错。
+
+祖先链与按省汇总：
+
+```sql
+WITH RECURSIVE ancestors(adcode, name, level) AS (
+  SELECT adcode, name, level FROM dim_adcode WHERE adcode = '440304'
+  UNION ALL
+  SELECT p.adcode, p.name, p.level
+  FROM dim_adcode p JOIN ancestors a ON p.adcode = a.parent_adcode
+)
+SELECT * FROM ancestors;
+
+SELECT d.name AS province, COUNT(*) AS cells
+FROM h3_cells_res8 c JOIN dim_adcode d ON c.adcode = d.adcode
+WHERE d.province_code = '44' AND d.level = 1
+GROUP BY d.name;
+```
+
+边界与取舍：
+
+- `h3_cells_res8` 已有 `adcode`，按行政层级汇总时直接 JOIN `dim_adcode`，不要在格子表里冗余存父级 H3 cell。
+- H3 父层级仍按「关键约定」由应用侧 `h3.cell_to_parent` 现算；`dim_adcode` 只解决行政层级。
+- 行政区划会调整，废止码不再复用（办法第十一条）。`dim_adcode` 已预留 `data_version` / `valid_from` / `valid_to`，但源数据未提供版本，**当前三列为空字符串**；跨年对比前需自行补版本。
+- `dim_adcode.json` 由 `tools/export_dim_adcode.py` 生成，`build_h3.py` 把它同步写进 SQLite 的 `dim_adcode` 表和 JSON 的 `dim_adcode` 顶层 key，Parquet 不冗余带层级字段。
+
+## 五、构建算法
+
+1. 县级 geometry 用 `shapely.shape()` + `shapely.prepare()` 原地预编译。
+2. `h3.geo_to_cells(geometry, 8)` 取格心命中格；`grid_disk(cell, 1)` 扩边界候选。
+3. 极小多边形无中心命中时，用 bbox 密集采样补候选。
+4. 阶段 1：候选格心 `contains_xy` 命中 → `boundary=0`。
+5. 阶段 2：未命中格用格心 + 6 顶点共 7 点投票，≥4 票 → `boundary=1`。
+6. 单元按多边形面积从小到大处理，极小单元优先。
+7. 零格子单元用密集采样强制覆盖归属。
+8. 先写 SQLite，再从 SQLite 流式生成 JSON，避免重复条目。
+
+## 六、查询范式
+
+```python
+import h3, sqlite3
+cell = h3.latlng_to_cell(lat, lng, 8)        # lat/lng 为 GCJ-02
+ci = h3.str_to_int(cell)
+conn = sqlite3.connect('data/h3_cells_res8.sqlite')
+row = conn.execute(
+    'SELECT n.province,n.city,n.district,c.boundary '
+    'FROM h3_cells_res8 c JOIN admin_names n ON c.adcode=n.adcode '
+    'WHERE c.h3=?', (ci,)
+).fetchone()
+```
+
+按区县反查格子：
+
+```sql
+SELECT h3 FROM h3_cells_res8 WHERE adcode='330106';
+```
+
+父层级应用侧现算：
+
+```python
+parent7 = h3.cell_to_parent(cell, 7)
+```
+
+## 七、质量锚点
+
+**2026-12-09 全量构建，已实测：**
+
+| 维度 | 数值 |
+|---|---|
+| 县级单元 | 2,874 |
+| 归属格子 | **13,917,430**（H3 res 8） |
+| 边界格 `boundary=1` | 8,866（占 0.064%） |
+| 有格子的 adcode | **2,874 / 2,874**（missing=0） |
+| 孤儿 adcode | 0 |
+| 强制归属单元 | 1（澳门望德堂区 `820003`，4 个边界格） |
+| `dim_adcode` 行数 | 3,236（33 省 + 329 市 + 2,874 区县），坏父级 0 |
+| SQLite 体积 | 604 MB（`h3_cells_res8` + `admin_names` + `dim_adcode` + `dataset_meta`） |
+| JSON 体积 | 413 MB（含 `dim_adcode` 顶层 key） |
+| Parquet 体积 | 37 MB（`h3` int64 + `adcode` + `boundary`，zstd） |
+| `dim_adcode.json` 体积 | 631 KB |
+| `data/` 总量 | 约 1.14 GB（推断：原 1.1 GB + Parquet 37 MB） |
+| 构建耗时 | 1,648 s（SQLite 驱动去重，峰值内存显著降低；浙江 11 市试点 2 s） |
+
+校验结果：
+
+`verify_h3.py` 完整跑通（2026-12-09，本次产物）：
+
+- `quick_check` = ok
+- SQLite：cells=13,917,430，names=2,874，distinct_adcodes=2,874，boundary=8,866，orphan=0，missing=0
+- JSON / SQLite 一致：cells=13,917,430，boundary=8,866；含 `dim_adcode` 顶层 key
+- `dim_adcode`：3,236 行，orphan=0，bad_parent=0
+- Parquet / SQLite 一致：rows=13,917,430，boundary=8,866
+- 几何抽样：`boundary=0` 抽 500 全部命中（ok=500，out=0）；`boundary=1` 抽 200 全部符合兜底语义（ok=200，out=0）
+
+与现有 geohash6 的 15,934,765 格同量级；cell ID 不同，不要求互转。
+
+极小单元处理：单元按多边形面积从小到大处理；澳门望德堂区 `820003` 比一个 res 8 cell 还小，采用 bbox 密集采样按采样点命中分配 4 个格，`boundary=1`，并覆盖相邻堂区原先占用的格。
+
+**外部对拍状态（2026-12-14）**：高德 regeo 对拍暂缓（AMAP_KEY 未得）。替代证据已齐：几何抽样 `boundary=0` 抽 500 全命中、`boundary=1` 抽 200 全符合兜底语义，且与既有 geohash6 版本同量级同构。Key 可得后跑 `tools/verify_sample.py` 并回填本节。
+
+## 九、许可协议
+
+| 对象 | 许可 | 说明 |
+| --- | --- | --- |
+| 代码（`build_h3.py` / `tools/` / 文档） | **MIT**（见 `LICENSE`） | 脚本与文档最宽松，学习用途友好 |
+| 数据产物（`h3_cells_res8.sqlite/json/parquet`、`dim_adcode.json`，随 GitHub Release 分发，不入 Git） | **CC BY 4.0** | 数据集通用许可；转载/再分发须署名本项目 |
+
+数据来源声明：县级 geometry 来自 [DataV.GeoJSON](http://datav.aliyun.com/portal/school/atlas/area_selector) 公开接口缓存（GCJ-02）；行政区划代码依据民政部《行政区划代码管理办法》（[国务院公报](https://www.gov.cn/gongbao/2025/issue_12226/202508/content_7036972.html)）。本数据集为 GCJ-02 数值直喂的**同系自洽私有网格**，与 H3 官方 WGS84 网格不可互换；仅供学习与验证。
+
+## 八、关联文档
+
+- [docs/geofence-h3-design.md](docs/geofence-h3-design.md)——围栏 / 站点的 H3 + GEOS 存查设计（层级不互斥、多 owner、priority 裁决）
+- [docs/tiny-unit-boundary-sampling.md](docs/tiny-unit-boundary-sampling.md)——极小单元 bbox 增采样兜底原理与 820003 实例
+- [docs/sqlite-point-lookup-duckdb-analytics.md](docs/sqlite-point-lookup-duckdb-analytics.md)——SQLite 线上点查与 DuckDB 分析查询的分工与示例

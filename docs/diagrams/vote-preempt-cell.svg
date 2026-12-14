@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="660" font-family="'Microsoft YaHei','PingFang SC',sans-serif">
+  <rect width="960" height="660" fill="#ffffff"/>
+  <text x="480" y="34" text-anchor="middle" font-size="19" font-weight="bold" fill="#111">投票抢占格：格心在 E，多数采样点在 D —— 混合格（mixed cell）问题</text>
+
+  <!-- ===== 左：格子放大图 ===== -->
+  <!-- D 县地界（整个六边形底色） -->
+  <polygon points="130,360 205,230.1 355,230.1 430,360 355,489.9 205,489.9" fill="#dbeafe" stroke="none"/>
+  <!-- E 县舌状地界 -->
+  <polygon points="205,230.1 355,230.1 355,320 315,395 245,395 205,320" fill="#fef3c7" stroke="#d97706" stroke-width="2.5" stroke-dasharray="7,4"/>
+  <!-- 六边形轮廓 -->
+  <polygon points="130,360 205,230.1 355,230.1 430,360 355,489.9 205,489.9" fill="none" stroke="#111" stroke-width="3"/>
+
+  <!-- D 采样点（4 个顶点） -->
+  <circle cx="130" cy="360" r="8" fill="#1a6faf" stroke="#fff" stroke-width="1.5"/>
+  <circle cx="205" cy="489.9" r="8" fill="#1a6faf" stroke="#fff" stroke-width="1.5"/>
+  <circle cx="355" cy="489.9" r="8" fill="#1a6faf" stroke="#fff" stroke-width="1.5"/>
+  <circle cx="430" cy="360" r="8" fill="#1a6faf" stroke="#fff" stroke-width="1.5"/>
+  <text x="112" y="345" font-size="13" text-anchor="end" fill="#1a6faf">顶点·D</text>
+  <text x="205" y="512" font-size="13" text-anchor="middle" fill="#1a6faf">顶点·D</text>
+  <text x="355" y="512" font-size="13" text-anchor="middle" fill="#1a6faf">顶点·D</text>
+  <text x="444" y="355" font-size="13" text-anchor="start" fill="#1a6faf">顶点·D</text>
+
+  <!-- E 采样点（2 个顶点） -->
+  <circle cx="205" cy="230.1" r="8" fill="#d97706" stroke="#fff" stroke-width="1.5"/>
+  <circle cx="355" cy="230.1" r="8" fill="#d97706" stroke="#fff" stroke-width="1.5"/>
+  <text x="150" y="216" font-size="13" text-anchor="end" fill="#b45309">顶点·E</text>
+  <text x="368" y="216" font-size="13" text-anchor="start" fill="#b45309">顶点·E</text>
+
+  <!-- 格心 -->
+  <circle cx="280" cy="360" r="10" fill="#fff" stroke="#d97706" stroke-width="3"/>
+  <circle cx="280" cy="360" r="4" fill="#d97706"/>
+  <text x="296" y="384" font-size="13" fill="#b45309">格心·E</text>
+
+  <!-- 地界标注 -->
+  <text x="280" y="288" font-size="14" text-anchor="middle" fill="#b45309">E 县舌状地界</text>
+  <text x="160" y="450" font-size="14" fill="#1a6faf">D 县地界</text>
+
+  <!-- 图例 -->
+  <text x="280" y="548" font-size="13" text-anchor="middle" fill="#475569">蓝底＝D 县地界　黄底＝E 县舌状地界　蓝点＝D 采样点　橙点＝E 采样点</text>
+  <text x="280" y="572" font-size="13" text-anchor="middle" fill="#475569">虚线＝县界（GCJ-02 数字坐标，示意）</text>
+
+  <!-- ===== 右上：投票 ===== -->
+  <rect x="490" y="70" width="440" height="150" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="510" y="100" font-size="16" font-weight="bold" fill="#111">该格 7 个采样点投票</text>
+  <text x="510" y="132" font-size="15" fill="#1a6faf">D 县：4 票（v2 v3 v4 v5 四个顶点）</text>
+  <text x="510" y="158" font-size="15" fill="#b45309">E 县：3 票（v0 v1 两个顶点 + 格心）</text>
+  <text x="510" y="200" font-size="15" font-weight="bold" fill="#1a6faf">→ D ≥ 4 → 格子判给 D，boundary=1</text>
+
+  <!-- ===== 右中：处理顺序 ===== -->
+  <rect x="490" y="240" width="440" height="150" rx="8" fill="#fffbeb" stroke="#fcd34d"/>
+  <text x="510" y="270" font-size="16" font-weight="bold" fill="#111">处理顺序（面积升序）</text>
+  <text x="510" y="300" font-size="15" fill="#111">① 小县 D 先处理：阶段2 投票 4≥4 → 认领</text>
+  <text x="510" y="328" font-size="15" fill="#111">② 大县 E 后处理：阶段1 格心命中，</text>
+  <text x="510" y="354" font-size="15" fill="#111">　 但格子已被占（taken）→ 跳过</text>
+  <text x="510" y="382" font-size="15" font-weight="bold" fill="#111">最终：adcode=D，boundary=1</text>
+
+  <!-- ===== 右下：学名 ===== -->
+  <rect x="490" y="410" width="440" height="196" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="510" y="440" font-size="16" font-weight="bold" fill="#111">这类问题的学名</text>
+  <text x="510" y="468" font-size="15" fill="#111">混合像元（mixed cell）问题——</text>
+  <text x="510" y="492" font-size="15" fill="#111">离散全球格网（DGGS）的格-区归属</text>
+  <text x="510" y="522" font-size="14" fill="#334155">· 7 点投票 = 面积加权的离散近似</text>
+  <text x="510" y="546" font-size="14" fill="#334155">· 精确做法：ST_Intersection 面积占比</text>
+  <text x="510" y="570" font-size="14" fill="#334155">· H3 center/full/overlap = 三种判定口径，</text>
+  <text x="510" y="594" font-size="14" fill="#334155">　 裁决策略留给应用层</text>
+
+  <!-- 底部结论 -->
+  <text x="480" y="638" text-anchor="middle" font-size="14" fill="#64748b">实测：8,866 个 boundary=1 格中 7,867 个（89%）属于这种形态</text>
+</svg>
