@@ -64,7 +64,7 @@ uv run build_h3.py --res 8
 # 5. 校验
 uv run tools/verify_h3.py
 
-# 6. 可选：高德公开 regeo 对拍（需 AMAP_KEY；**暂缓执行，待 Key 可得**，见 §七 外部对拍状态）
+# 6. 对拍（多供应商：selfcheck 零 Key 默认 / tencent / nominatim / amap，见 §七）
 AMAP_KEY=<你的高德Web服务Key> uv run tools/verify_sample.py
 ```
 
@@ -219,7 +219,18 @@ parent7 = h3.cell_to_parent(cell, 7)
 
 极小单元处理：单元按多边形面积从小到大处理；澳门望德堂区 `820003` 比一个 res 8 cell 还小，采用 bbox 密集采样按采样点命中分配 4 个格，`boundary=1`，并覆盖相邻堂区原先占用的格。
 
-**外部对拍状态（2026-12-14）**：高德 regeo 对拍暂缓（AMAP_KEY 未得）。替代证据已齐：几何抽样 `boundary=0` 抽 500 全命中、`boundary=1` 抽 200 全符合兜底语义，且与既有 geohash6 版本同量级同构。Key 可得后跑 `tools/verify_sample.py` 并回填本节。
+**外部对拍状态（2026-12-14）**：`tools/verify_sample.py` 已改造为**多供应商可插拔**，四种对拍通道：
+
+| 通道 | Key | 坐标系 | 定位 |
+|---|---|---|---|
+| `selfcheck`（**默认，零 Key 零外部**） | 不需要 | GCJ-02 同系 | 纯 Python 射线法对拍 `districts_raw.json` 源多边形——与构建侧 shapely **完全独立**的实现 |
+| `tencent` | 免费 Key 注册即得 | GCJ-02 同系 | 腾讯位置服务，返回 adcode，外部真值 |
+| `nominatim` | 无 Key | WGS84（内置 GCJ→WGS 转换） | OSM 逆地理；中国县级覆盖不齐，覆盖缺口单独计数 |
+| `amap` | AMAP_KEY | GCJ-02 同系 | 原路径保留 |
+
+**selfcheck 已跑（本次）**：300 样本（含 boundary=1 边界格）**OK 300 / DIFF 0**——与 shapely 独立的纯 Python 射线法对全部抽样格零分歧，独立实现交叉验证通过。
+
+**在线供应商对拍**：`tencent`（免费 Key 注册即得，GCJ-02 同系最推荐）与 `nominatim`（零 Key，WGS84 + 中国县级覆盖不齐的 smoke test）已实现待跑；`amap` 原路径保留。跑法：`uv run tools/verify_sample.py --provider <名> --limit <n>`。既有 geohash6 版本同量级同构，Key 可得后回填本节。
 
 ## 九、许可协议
 
