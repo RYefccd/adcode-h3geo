@@ -1,6 +1,6 @@
 # A 基型深潜：cube + quad + Hilbert 设计规格（S2 谱系拆解）
 
-> 背景：[geo-encoding-from-scratch.md](../../xa_ods_t_fence/docs/geo-encoding-from-scratch.md)（姊妹仓 xa_ods_t_fence/docs）提出基型 A「立方体 + 方格四叉 + Hilbert」但只有概念级；本文把开放问题 4（跨面连续 Hilbert 的最小完整规格）展开成可学习/可实现的设计规格，量化数字取自 S2 官方统计页。
+> 背景：基型 A「立方体 + 方格四叉 + Hilbert」出自《地理编码从零设计》研究稿（独立姊妹仓库，不设跨仓互链），该稿只有概念级；本文把开放问题 4（跨面连续 Hilbert 的最小完整规格）展开成可学习/可实现的设计规格，量化数字取自 S2 官方统计页。
 > 场景：自研地理编码的「格网本体」研究（对应 E2/E4 实验）；评估直接采用 S2-the-library 还是自研减法移植。
 > 结论：**A 基型 = 四件套：quadratic 投影（面边界平滑）+ 全表面连续 Hilbert（面邻接端点匹配）+ 哨兵位编码（face 3b + position 61b）+ 区间化覆盖器**。量化锚点：同层面积 max/min 收敛 **~2.1×**、叶子边长 **6-9 mm**、L0/L1 严格等积。自研减法清单：四件都必须实现（连续 Hilbert 是唯一「源码级」难度项），可砍的是通用性而非能力。
 
@@ -119,7 +119,7 @@ bit 60…0:   position（61 bits）——Hilbert 曲线位置，每层占 2 bits
 - [S2 Cell Statistics（逐级面积/边长统计，本文数字来源）](https://s2geometry.io/resources/s2cell_statistics.html)
 - [S2 devguide：cell 层级](https://s2geometry.io/devguide/s2cell_hierarchy.html)
 - S2 源码：`s2cellid.cc`（哨兵位编码与 parent/children 位运算）、`s2.cc`/`s2predicates.cc`（投影公式与鲁棒谓词）、`S2RegionCoverer`（覆盖器算法骨架——头文件注释已在本会话 fetch 分析）
-- 姊妹篇（跨仓，xa_ods_t_fence/docs）：`geo-encoding-from-scratch.md`（基型出处与不可能三角）、`s2-geometry-vs-h3.md`（S2/H3 全维度对比）
+- 基型 A 的出处讨论（《地理编码从零设计》研究稿）与 S2/H3 全维度对比：存于另一独立仓库的 docs 系列，**按约定不设跨仓互链**
 
 ## 关联文档
 
