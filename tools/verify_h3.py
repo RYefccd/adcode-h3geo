@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # dependencies = ["h3==4.5.1", "shapely==2.2.0", "pyarrow==26.0.1"]
 # ///
 """校验 H3→adcode 产物：计数、JSON/SQLite 一致、几何抽样。"""

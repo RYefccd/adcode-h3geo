@@ -38,6 +38,17 @@
 
 ## 三、重建流程
 
+### 开发环境（uv 项目，可选——脚本本身自包含不依赖它）
+
+仓库根有 `pyproject.toml` + `uv.lock`（虚拟项目，不做包构建）+ `.python-version`（3.14）。**开发/IDE 场景**用项目环境：
+
+```bash
+uv sync       # 创建 .venv 并按 uv.lock 精确安装（.venv 已被 .gitignore 忽略）
+uv run python -c "import h3, shapely, numpy, pyarrow"   # 验证四依赖
+```
+
+**两套依赖的关系**：各脚本的 PEP 723 内联依赖是**自包含正解**（单脚本随处可跑，`uv run build_h3.py` 走脚本独立环境）；项目环境是**开发便利层**（IDE 补全/交互实验），版本与脚本内联钉定保持一致（requires-python 已随 numpy 2.5.5 修正为 ≥3.12）。
+
 ```bash
 cd /d/dataset/adcode-h3geo
 

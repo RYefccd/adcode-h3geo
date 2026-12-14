@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # dependencies = ["h3==4.5.1", "pyarrow==26.0.1"]
 # ///
 """build_v2.py — 主表多精度化：v1.1 SQLite → v2.0.0 数据集 h3_adcode。

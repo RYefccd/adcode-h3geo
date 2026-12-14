@@ -1,0 +1,15 @@
+[project]
+name = "adcode-h3geo"
+version = "2.0.0"
+description = "全国 adcode → H3 多精度映射数据集（构建/校验/边界富集工具链）"
+requires-python = ">=3.12"
+dependencies = [
+    "h3==4.5.1",
+    "shapely==2.2.0",
+    "numpy==2.5.5",
+    "pyarrow==26.0.1",
+]
+
+[tool.uv]
+# 虚拟项目：仓库为脚本集合（PEP 723 自包含脚本），不做包构建——只装依赖
+package = false

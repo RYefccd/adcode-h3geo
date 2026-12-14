@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # dependencies = ["h3==4.5.1", "shapely==2.2.0", "numpy==2.5.5", "pyarrow==26.0.1"]
 # ///
 """build_h3.py — 构建 H3 res 8 → 区县 adcode 映射（GCJ-02 数值直喂）。

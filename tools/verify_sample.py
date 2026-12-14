@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # dependencies = ["h3==4.5.1"]
 # ///
 """verify_sample.py — 多供应商对拍 H3 res 8 → adcode。
