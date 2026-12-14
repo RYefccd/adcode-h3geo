@@ -9,7 +9,9 @@
 --      候选集 = libh3 overlap ∪ ring1 扩展（召回补偿）→ GEOS 逐格精判
 --   ③ 7 点投票（格心 + 6 顶点，GEOS contains 不含边界点）≥4 → boundary=1
 --      投票顶点已走全精度通道（WKB→st_astext；6 位小数旧版曾致 6 格投票翻转）
---      已知残余：澳门 820003 格 GEOS 调用路径差 1 格（prepared vs 非 prepared）
+--      已知残余：澳门 820003 格 1 处——force 采样网格构造差（Python 地理步进 vs
+--      本 SQL 的 bbox/20 + j≤20 截断）→ force 命中集不同 → 覆盖语义触发与否
+--      （谓词路径实测一致：格心与全部 force 采样点 prepared=非prepared）
 --   ④ 零格单元密集采样（div=20，contains 点）强制归属，boundary=1，REPLACE 覆盖
 -- 输入: data/districts_raw.json（DataV 县级 GeoJSON, GCJ-02）
 -- ============================================================================
