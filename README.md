@@ -239,7 +239,7 @@ parent7 = h3.cell_to_parent(cell, 7)
 | 代码（`build_h3.py` / `tools/` / 文档） | **MIT**（见 `LICENSE`） | 脚本与文档最宽松，学习用途友好 |
 | 数据产物（`h3_cells_res8.sqlite/json/parquet`、`dim_adcode.json`，随 GitHub Release 分发，不入 Git） | **CC BY 4.0** | 数据集通用许可；转载/再分发须署名本项目 |
 
-数据来源声明：县级 geometry 来自 [DataV.GeoJSON](http://datav.aliyun.com/portal/school/atlas/area_selector) 公开接口缓存（GCJ-02）；行政区划代码依据民政部《行政区划代码管理办法》（[国务院公报](https://www.gov.cn/gongbao/2025/issue_12226/202508/content_7036972.html)）。本数据集为 GCJ-02 数值直喂的**同系自洽私有网格**，与 H3 官方 WGS84 网格不可互换；仅供学习与验证。
+数据来源声明：县级 geometry 来自 [DataV.GeoJSON](http://datav.aliyun.com/portal/school/atlas/area_selector) 公开接口缓存（GCJ-02）；行政区划代码依据民政部《行政区划代码管理办法》（[国务院公报](https://www.gov.cn/gongbao/2025/issue_12226/202508/content_7036972.html)）。**DataV.GeoAtlas 的地图数据来源为高德开放平台**（[阿里云官方文档](https://help.aliyun.com/zh/datav/datav-7-0/user-guide/introduction-to-features-of-a-range-selector)），高德侧标注审图号 GS(2025)5996 号。本数据集为 GCJ-02 数值直喂的**同系自洽私有网格**，与 H3 官方 WGS84 网格不可互换；仅供学习与验证。**合规边界**：本库分发的三格式产物均为 `h3 → adcode` 映射（无原始几何坐标），原始 GeoJSON 不入 Git、不进 Release；正式对外分发前建议核对高德开放平台服务条款对衍生数据的约束。
 
 ## 八、关联文档
 
