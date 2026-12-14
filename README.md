@@ -256,7 +256,7 @@ SELECT h3 FROM h3_cells_res8 WHERE adcode='330106';
 parent7 = h3.cell_to_parent(cell, 7)
 ```
 
-边界格多 owner 与 res9 下钻（v1.1 新增）：
+边界格多 owner 与 res9 下钻（下钻只发生在 b=1 格上；res10 触发条件与收益边界见 [boundary-cell-strategies.md](docs/boundary-cell-strategies.md)《下钻语义与 res10 触发条件》）：
 
 ```python
 # 默认查询走主表（单 owner）；需要归属分歧全貌时查 claims 表：
