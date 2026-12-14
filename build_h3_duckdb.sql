@@ -9,9 +9,9 @@
 --      候选集 = libh3 overlap ∪ ring1 扩展（召回补偿）→ GEOS 逐格精判
 --   ③ 7 点投票（格心 + 6 顶点，GEOS contains 不含边界点）≥4 → boundary=1
 --      投票顶点已走全精度通道（WKB→st_astext；6 位小数旧版曾致 6 格投票翻转）
---      已知残余：澳门 820003 格 1 处——force 采样网格构造差（Python 地理步进 vs
---      本 SQL 的 bbox/20 + j≤20 截断）→ force 命中集不同 → 覆盖语义触发与否
---      （谓词路径实测一致：格心与全部 force 采样点 prepared=非prepared）
+--   ✦ 两分支行级等价（2026-12-14 终局验证 diff=0，13,917,432 格逐行一致）：
+--      center 判定同 GEOS st_contains + 投票点全精度通道 + force 网格同款地理步进
+--      （⑧ 已对齐；此前 21×21 截断漏采样曾致澳门 820003 格 1 处残差）
 --   ④ 零格单元密集采样（div=20，contains 点）强制归属，boundary=1，REPLACE 覆盖
 -- 输入: data/districts_raw.json（DataV 县级 GeoJSON, GCJ-02）
 -- ============================================================================
@@ -123,6 +123,9 @@ SELECT h3, adcode, boundary FROM (
 ) WHERE rn = 1;
 
 -- ⑧ 零格单元强制归属（bbox 密集采样 div=20；点命中 → 格；覆盖邻居声明）
+--    网格与 build_h3.py force_sample_cells 同款：地理步进直至 bbox 边界
+--    （行/列数 = ceil(bbox 跨度/步长)，不再 21 行/21 列截断——截断曾漏采样
+--    澳门 820003 的东部列带，为两分支唯一残差格的成因，2026-12-14 对齐）
 CREATE OR REPLACE TABLE missing_units AS
 SELECT u.adcode, u.geom,
        st_xmin(u.geom) AS xmin, st_xmax(u.geom) AS xmax,
@@ -133,23 +136,27 @@ LEFT JOIN (SELECT DISTINCT adcode FROM final) f USING (adcode)
 WHERE f.adcode IS NULL;
 
 CREATE OR REPLACE TABLE force_cells AS
-WITH lat AS (
-    SELECT m.adcode, m.geom,
-           m.ymin + i * (m.ymax - m.ymin) / 20.0 AS py,
+WITH bounds AS (
+    SELECT m.adcode, m.geom, m.xmin, m.xmax, m.ymin, m.ymax,
            0.531414010 / 111.32 / 20.0 AS lat_step,
            0.531414010 / (111.32 * greatest(cos(radians(m.midlat)), 0.01)) / 20.0 AS lng_step,
-           m.xmin, m.xmax
-    FROM missing_units m, (SELECT unnest(generate_series(0, 20)) AS i) g
-    WHERE (m.ymin + i * (m.ymax - m.ymin) / 20.0) <= m.ymax
-), lng AS (
-    SELECT lat.adcode, lat.geom, lat.py,
-           lat.xmin + j * lat.lng_step AS px
-    FROM lat, (SELECT unnest(generate_series(0, 20)) AS j) g2
-    WHERE (lat.xmin + j * lat.lng_step) <= lat.xmax
+           CAST(ceil((m.ymax - m.ymin) / lat_step) AS INTEGER) AS n_rows,
+           CAST(ceil((m.xmax - m.xmin) / lng_step) AS INTEGER) AS n_cols
+    FROM missing_units m
+), grid AS (
+    SELECT b.adcode, b.geom,
+           b.ymin + i * b.lat_step AS py,
+           b.xmin + j * b.lng_step AS px
+    FROM bounds b,
+         (SELECT unnest(generate_series(0, 4096)) AS i) ri,
+         (SELECT unnest(generate_series(0, 4096)) AS j) rj
+    WHERE i <= b.n_rows AND j <= b.n_cols
+      AND b.ymin + i * b.lat_step <= b.ymax
+      AND b.xmin + j * b.lng_step <= b.xmax
 ), inside AS (
     SELECT adcode, px, py,
            h3_latlng_to_cell(py, px, 8) AS h3
-    FROM lng
+    FROM grid
     WHERE st_contains(geom, CAST(st_point(px, py) AS GEOMETRY))
 )
 SELECT DISTINCT adcode, CAST(h3 AS BIGINT) AS h3, 1 AS boundary FROM inside;

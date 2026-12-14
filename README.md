@@ -10,7 +10,7 @@
 | 文件 | 状态 | 内容 |
 |---|---|---|
 | `build_h3.py` | 脚本 | 构建 res 8 映射（PEP 723 内联依赖） |
-| `build_h3_duckdb.sql` | 脚本 | DuckDB 分支构建（替代实现：GEOS 中心判定 + 全精度投票点 + overlap∪ring1 候选；与 Python 主线行级仅差澳门 1 格） |
+| `build_h3_duckdb.sql` | 脚本 | DuckDB 分支构建（替代实现：GEOS 中心判定 + 全精度投票点 + overlap∪ring1 候选 + 同款 force 网格；与 Python 主线**行级完全一致 diff=0**） |
 | `tools/export_admin_names.py` | 脚本 | 从源 sqlite 导出 `admin_names.json` |
 | `tools/export_dim_adcode.py` | 脚本 | 从 `districts_raw.json` + `admin_names.json` 导出 `dim_adcode.json` |
 | `tools/verify_h3.py` | 脚本 | 计数、JSON/SQLite/Parquet 一致、dim 完整性、几何抽样校验 |
@@ -335,7 +335,7 @@ else:                        # 边界格：精度下钻 + 分歧全貌
 | res9 精度实证 | 澳门争议格 613633277321805823 → 7 子格 **6:1 分属花地玛/望德**——res8 force 归属在 res9 被几何修正 |
 | SQLite 点查延迟（immutable+mmap） | **2.4 µs/次**（含 admin_names JOIN，1 万次实测，2026-12-14）；⚠️ v_h3_cells 视图热路径 15.2 ms/次勿用 |
 | 决策引擎节点适配 | ip2region 式内嵌查询：immutable 只读 + 整库 mmap + 预编译语句；miss 仅海域/境外（README §六） |
-| v2.1.0 召回完备化（2026-12-14） | 13,979,508 行（res8 13,917,432 + res9 62,076）；断言派生自源库全过（零丢失 / 精化完整性 7/7 / 父链）；候选 center∪overlap∪ring1 修复香港离岛 2 格召回缺口；与 DuckDB 分支（GEOS 中心判定 + 全精度投票点）行级差仅澳门 1 格（GEOS 调用路径差，已知记录）；全链构建 7m43s + 富集 7s + 重组 87s |
+| v2.1.0 召回完备化（2026-12-14） | 13,979,508 行（res8 13,917,432 + res9 62,076）；断言派生自源库全过（零丢失 / 精化完整性 7/7 / 父链）；候选 center∪overlap∪ring1 修复香港离岛 2 格召回缺口；与 DuckDB 分支（GEOS 中心判定 + 全精度投票点 + 同款 force 网格）**行级完全一致 diff=0**（终局验证）；全链构建 7m43s + 富集 7s + 重组 87s |
 
 校验结果：
 

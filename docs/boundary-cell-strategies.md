@@ -103,7 +103,7 @@ if row and row['boundary'] == 1:
   - 根因②（结构性，已定案）：stage-1 中心判定为两套独立 PIP 实现（libh3 CENTER vs GEOS contains）——DuckDB 分支已换 GEOS `st_contains`（平面语义正确侧；实测反而更快：25 min→13.5 min）。两侧 GEOS 同为 3.14.1（shapely 实测；DuckDB 经 vcpkg baseline `cd61e1e2` → geos port 3.14.1 追溯）——**版本不是变量，实现族才是**；
   - 根因③（本轮新发现，已修复 v2.1）：**Python 主线候选集召回缺口**——旧候选 = center ∪ ring1(center)，多岛屿县的孤立碎片格（香港离岛 ×2）不在任何中心格邻域 → 点在县内会 miss。修复 = 候选完备化 center ∪ overlap ∪ ring1（`polygon_to_cells_experimental(…, 'overlap')` 直接命中 2 缺口格，构建 3m30s→7m43s）；
   - **证伪记录**：彰武格曾被误列入召回缺口——两侧全精度重放实锤其 7 点投票 **3/7 <4**（逐点一致 [0,0,1,1,1,0,0]），缺席是投票规则的正确结果，非缺口；其在 DuckDB v1/v2 产物中的声明系 WKT 舍入伪影；
-  - **最终残余（已知记录，2026-12-14 二次修正归因）**：澳门 `820003` 格 1 处——解剖实证：格心 vs 花地玛 prepared=非prepared=True（**两侧中心判定本来就一致**，均判 820001）；820003 force 网格 155 个命中采样点 prepared=非prepared 全 True（**无谓词路径差**）。真正机制 = **force 采样网格构造差**（Python 地理步进不截断 vs DuckDB bbox/20 且 j≤20 截断 → 点集不同 → force 命中集不同）→ Python 触发覆盖语义（820003 b=1），DuckDB 未触发（保持 820001 b=0）。产品侧已是正解：claims 双声明可见（820003 primary / 820001 center+4votes）+ res9 7/7 子格全精判（6:1 花地玛/望德、零缝隙子格）→ 点查完全正确。
+  - **最终残余（2026-12-14 已清零）**：澳门 `820003` 格曾是两分支唯一残差——解剖实证归因为 **force 采样网格构造差**（Python 地理步进不截断 vs DuckDB 21×21 截断；谓词路径实测一致：格心与 155 个 force 采样点 prepared=非prepared 全 True）。DuckDB 分支 force 网格对齐 Python 语义（行/列数 = ceil(跨度/步长)，独立验证与 Python force 集逐格双射）后重灌：**两分支 diff = 0**（13,917,432 格逐行一致，构建 21m50s）。产品侧该格三件套本已正确：claims 双声明可见 + res9 7/7 子格全精判（6:1 花地玛/望德、零缝隙子格）。
 
 ## 六、参考
 
