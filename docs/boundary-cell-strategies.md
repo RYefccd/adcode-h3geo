@@ -98,7 +98,7 @@ if row and row['boundary'] == 1:
 - **统计分摊**：触发 = 运营报表按县聚合需求；实现 = 离线预计算 8,866 格 × 相邻县相交面积比（一次 DuckDB 任务）；
 - **res10 继续下钻**：62,062 子格中 boundary=1 的 2,809 个可再下钻 res10（~2 万格）——边际收益递减，按需；
 - **DataV 多边形缝隙**：res9 未解析的 2,809 格源于相邻县多边形间的微缝隙（非本库错误）——若 DataV 年更修复缝隙，数字自然下降；
-- **GEOS 版本差**：多 owner 重算用 DuckDB GEOS，与构建侧 shapely GEOS 存在版本差（fence 对比实验实证 9 格级翻转）——主表行 UNION 保底设计使其不影响 claim 完整性。
+- **边界格翻转的真正根因（2026-12-14 微实验修正，推翻此前「GEOS 版本差异」推断）**：① DuckDB 投票顶点经 `h3_cell_to_boundary_wkt` **文本往返仅 6 位小数**（~2×10⁻⁷ 度 ≈ 2 cm 系统偏移）——实测玉树/江达争议格：江达票数全精度 3 → WKT 舍入后 4，**恰好跨过 ≥4 阈值**；② stage-1 中心判定为**两套独立 PIP 实现**（libh3 polygonToCells CENTER vs GEOS contains）——格心骑县界时结论可不同。两侧 GEOS **同为 3.14.1**（shapely 实测；DuckDB 经 vcpkg baseline `cd61e1e2` → geos port 3.14.1 追溯）——**版本不是变量，实现族才是**。主表行 UNION 保底设计使其不影响 claim 完整性。若要消除：投票样本点不经 WKT 文本（改 WKB 解析或 Python 全精度预计算）。
 
 ## 六、参考
 
