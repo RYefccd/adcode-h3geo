@@ -90,6 +90,13 @@ CREATE TABLE h3_cells_res9_boundary (
   h3 INTEGER PRIMARY KEY, adcode TEXT, parent_h3 INTEGER,
   parent_adcode TEXT, boundary INTEGER
 );  -- 边界格的 res9 子格精判（8,866 × 7 = 62,062 格，boundary=0 为格心确凿）
+CREATE VIEW v_h3_cells AS
+  SELECT h3, 9 AS res, adcode, boundary FROM h3_cells_res9_boundary
+  UNION ALL
+  SELECT h3, 8 AS res, adcode, boundary FROM h3_cells_res8;
+  -- 统一查询视图：点查 WHERE h3 IN (res9格, res8格)，双命中取 res=9（更细者）
+  -- 注意：视图需经 SQLite 原生通道创建（Python sqlite3）；DuckDB 对 ATTACH 库
+  --      的 CREATE VIEW 不支持 UNION ALL 复合查询（实测语法错），但**可读**该视图
 ```
 
 `boundary`：
@@ -204,6 +211,10 @@ conn.execute(
 c9 = h3.latlng_to_cell(lat, lng, 9)          # 或 cell_to_children(parent, 9) 枚举
 conn.execute('SELECT adcode,boundary FROM h3_cells_res9_boundary WHERE h3=?',
              (h3.str_to_int(c9),))
+# 统一视图（推荐线上入口）：res9 子格优先，双命中取 res=9
+rows = conn.execute('SELECT res,adcode,boundary FROM v_h3_cells WHERE h3 IN (?,?)',
+                    (h3.str_to_int(h3.latlng_to_cell(lat, lng, 9)),
+                     h3.str_to_int(h3.latlng_to_cell(lat, lng, 8)))).fetchall()
 ```
 
 ## 七、质量锚点
