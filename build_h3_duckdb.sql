@@ -2,14 +2,14 @@
 -- build_h3_duckdb.sql —— DuckDB 分支构建（对比实验：与 build_h3.py 语义对齐）
 -- 分支: duckdb-build    输出: data/h3_cells_res8_duckdb.parquet（不覆盖 Python 产物）
 --
--- 忠实复刻 build_h3.py 的四个语义要点：
+-- 忠实复刻 build_h3.py 的语义要点（stage-1 中心判定换 GEOS 平面语义）：
 --   ① 单元按平面面积升序处理，格先到先得 → SQL: 每格取 area_rank 最小的 claim
 --      （planar st_area ≙ shapely g.area；平局按 JSON 原序 unit_seq）
---   ② 7 点投票（格心 + 6 顶点，GEOS contains 不含边界点）≥4 → boundary=1
---   ③ 零格单元密集采样（div=20，contains 点）强制归属，boundary=1，覆盖邻居声明
---   ④ 候选集语义化简（证明见提交说明）：投票获胜格必 ∈ overlap 格集
---      （≥4/7 采样点在多边形内 ⟹ 格与多边形相交），故候选 = overlap − center，
---      无需 Python 的 grid_disk ring1 展开（ring1 未接触格 0-3 票必败，纯浪费）
+--   ② stage-1 中心判定 = GEOS st_contains（平面直边语义，替换 libh3 CENTER 的球面解释）
+--      候选集 = libh3 overlap ∪ ring1 扩展（召回补偿）→ GEOS 逐格精判
+--   ③ 7 点投票（格心 + 6 顶点，GEOS contains 不含边界点）≥4 → boundary=1
+--      已知残余：投票顶点经 boundary WKT 文本往返仅 6 位小数（~2cm 偏移）
+--   ④ 零格单元密集采样（div=20，contains 点）强制归属，boundary=1，REPLACE 覆盖
 -- 输入: data/districts_raw.json（DataV 县级 GeoJSON, GCJ-02）
 -- ============================================================================
 .bail on
@@ -47,27 +47,44 @@ SELECT u.adcode, u.area_rank, p.part.geom AS part_geom
 FROM units u, unnest(st_dump(u.geom)) AS p(part)
 WHERE strpos(upper(CAST(st_geometrytype(p.part.geom) AS VARCHAR)), 'POLYGON') > 0;
 
--- ③ stage-1 声明：center 模式格（libh3 多边形中心判定，C 侧高速）
-CREATE OR REPLACE TABLE center_claims AS
-SELECT DISTINCT p.adcode, p.area_rank,
-       CAST(c AS BIGINT) AS h3, 0 AS boundary
-FROM parts p,
-     unnest(h3_polygon_wkb_to_cells_experimental(st_asbinary(p.part_geom), 8, 'center')) AS t(c);
-
--- ④ 边界带候选：overlap − center（同 adcode 反连接）
-CREATE OR REPLACE TABLE band_cells AS
+-- ③ 候选集：libh3 overlap（快速召回生成器）∪ ring1 扩展（补偿球面弯曲的召回缺口）
+--    libh3 的球面解释会把长直边弯成大圆弧（50km 边偏差 ~49m，推断），overlap 集
+--    可能漏掉 GEOS 平面语义下相交的边缘格——ring1 扩展召回，交由 GEOS 精判筛选
+CREATE OR REPLACE TABLE overlap_cells AS
 SELECT DISTINCT p.adcode, p.area_rank, CAST(c AS BIGINT) AS h3
 FROM parts p,
-     unnest(h3_polygon_wkb_to_cells_experimental(st_asbinary(p.part_geom), 8, 'overlap')) AS t(c)
-WHERE NOT EXISTS (SELECT 1 FROM center_claims cc
-                  WHERE cc.adcode = p.adcode AND cc.h3 = CAST(c AS BIGINT));
+     unnest(h3_polygon_wkb_to_cells_experimental(st_asbinary(p.part_geom), 8, 'overlap')) AS t(c);
 
--- ⑤ 投票样本：格心 + 前 6 顶点（boundary WKT 第 7 对为闭合重复，弃用）
+CREATE OR REPLACE TABLE candidates AS
+WITH expanded AS (
+    SELECT adcode, area_rank, h3 FROM overlap_cells
+    UNION
+    SELECT o.adcode, o.area_rank, CAST(d AS BIGINT) AS h3
+    FROM overlap_cells o, unnest(h3_grid_disk(o.h3, 1)) AS t(d)
+)
+SELECT DISTINCT adcode, area_rank, h3 FROM expanded;
+
+-- ④ stage-1 声明：GEOS 中心判定（平面语义正确，替换 libh3 CENTER 的球面解释）
+CREATE OR REPLACE TABLE center_claims AS
+SELECT c.adcode, c.area_rank, c.h3, 0 AS boundary
+FROM candidates c JOIN units u USING (adcode)
+WHERE st_contains(u.geom, CAST(st_point(h3_cell_to_lng(c.h3), h3_cell_to_lat(c.h3)) AS GEOMETRY));
+
+-- ⑤ 边界带候选：candidates − center（同 adcode 反连接）
+CREATE OR REPLACE TABLE band_cells AS
+SELECT DISTINCT c.adcode, c.area_rank, c.h3
+FROM candidates c
+WHERE NOT EXISTS (SELECT 1 FROM center_claims cc
+                  WHERE cc.adcode = c.adcode AND cc.h3 = c.h3);
+
+-- ⑤ 投票样本：格心 + 前 6 顶点
+--    顶点精度通道（实测）：h3_cell_to_boundary_wkt 仅 6 位小数（~0.1m 舍入，曾致 3 格投票翻转）
+--    → 改走 WKB → st_geomfromwkb → st_astext（全精度，与 Python 侧逐位一致）
 CREATE OR REPLACE TABLE vote_points AS
 WITH v AS (
     SELECT b.adcode, b.area_rank, b.h3,
            h3_cell_to_lat(b.h3) AS clat, h3_cell_to_lng(b.h3) AS clng,
-           h3_cell_to_boundary_wkt(b.h3) AS bwkt
+           st_astext(st_geomfromwkb(h3_cell_to_boundary_wkb(b.h3))) AS bwkt
     FROM band_cells b
 ), pts AS (
     SELECT adcode, area_rank, h3, clat, clng,
