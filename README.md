@@ -81,6 +81,15 @@ CREATE TABLE h3_cells_res8 (
 );
 CREATE INDEX idx_res8_adcode ON h3_cells_res8(adcode);
 CREATE TABLE dataset_meta (key TEXT PRIMARY KEY, value TEXT);
+-- v1.1 新增（边界格富集，主表零改动）：
+CREATE TABLE h3_boundary_claims (
+  h3 INTEGER, adcode TEXT, is_primary INTEGER,
+  center_hit INTEGER, vertex_votes INTEGER, boundary INTEGER
+);  -- boundary=1 格的多 owner 声明集：中心命中 ∨ 顶点投票≥4 的全部县（16,730 行）
+CREATE TABLE h3_cells_res9_boundary (
+  h3 INTEGER PRIMARY KEY, adcode TEXT, parent_h3 INTEGER,
+  parent_adcode TEXT, boundary INTEGER
+);  -- 边界格的 res9 子格精判（8,866 × 7 = 62,062 格，boundary=0 为格心确凿）
 ```
 
 `boundary`：
@@ -184,6 +193,19 @@ SELECT h3 FROM h3_cells_res8 WHERE adcode='330106';
 parent7 = h3.cell_to_parent(cell, 7)
 ```
 
+边界格多 owner 与 res9 下钻（v1.1 新增）：
+
+```python
+# 默认查询走主表（单 owner）；需要归属分歧全貌时查 claims 表：
+conn.execute(
+    'SELECT c.adcode,n.district,c.is_primary,c.vertex_votes '
+    'FROM h3_boundary_claims c JOIN admin_names n ON c.adcode=n.adcode WHERE c.h3=?', (ci,))
+# 精度下钻（boundary=1 的格，点 → 所在 res9 子格 → 子格 adcode）：
+c9 = h3.latlng_to_cell(lat, lng, 9)          # 或 cell_to_children(parent, 9) 枚举
+conn.execute('SELECT adcode,boundary FROM h3_cells_res9_boundary WHERE h3=?',
+             (h3.str_to_int(c9),))
+```
+
 ## 七、质量锚点
 
 **2026-12-09 全量构建，已实测：**
@@ -203,6 +225,10 @@ parent7 = h3.cell_to_parent(cell, 7)
 | `dim_adcode.json` 体积 | 631 KB |
 | `data/` 总量 | 约 1.14 GB（推断：原 1.1 GB + Parquet 37 MB） |
 | 构建耗时 | 1,648 s（SQLite 驱动去重，峰值内存显著降低；浙江 11 市试点 2 s） |
+| verify_h3 校验耗时 | 50.1 s（2026-12-14 实测；三格式一致性 + 几何抽样 500+200） |
+| verify_sample selfcheck 300 样本耗时 | 138 s（2026-12-14 实测；纯 Python 射线法逐点 bbox 扫描为瓶颈） |
+| 边界格富集（v1.1，2026-12-14） | claims 16,730 行（8,866 主 + 7,864 备选 owner，每边界格主声明必有 ✓）；res9 子格 62,062 = 8,866×7 精确，未解析继承 2,809 |
+| res9 精度实证 | 澳门争议格 613633277321805823 → 7 子格 **6:1 分属花地玛/望德**——res8 force 归属在 res9 被几何修正 |
 | verify_h3 校验耗时 | 50.1 s（2026-12-14 实测；三格式一致性 + 几何抽样 500+200） |
 | verify_sample selfcheck 300 样本耗时 | 138 s（2026-12-14 实测；纯 Python 射线法逐点 bbox 扫描为瓶颈） |
 
@@ -251,3 +277,4 @@ parent7 = h3.cell_to_parent(cell, 7)
 - [docs/admin-division-sources.md](docs/admin-division-sources.md)——行政区划数据来源与版本管理（2024-2026 渠道变迁 / 国家地名信息库 / 乡级与年更路径）
 - [docs/geometry-data-sources.md](docs/geometry-data-sources.md)——几何数据来源（DataV 主源 URL 模式 / WGS84 对拍源 / 乡级缺口）
 - [docs/cube-quad-hilbert-design.md](docs/cube-quad-hilbert-design.md)——A 基型深潜：cube+quad+Hilbert 设计规格（quadratic 投影 / 哨兵位编码 / 跨面连续机制 / 官方量化数字）
+- [docs/boundary-cell-strategies.md](docs/boundary-cell-strategies.md)——边界格分歧处理（多 owner + res9 下钻执行记录 / 业界四实践 / 分摊待办）

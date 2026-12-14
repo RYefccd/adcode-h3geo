@@ -1,0 +1,116 @@
+# 边界格分歧处理：多 owner 显式化 + res9 精度下钻（策略与执行记录）
+
+> 背景：H3 res 8 格网做「以格定县」时，边界格天然跨两县——格内一部分在 A 县、一部分在 B 县，单 adcode 归属是离散化选择。业界没有「消灭」分歧的方案，只有三种处理：显式化（多 owner + 主标志）、细化（分歧点下钻）、分摊（统计按面积权重拆分）；**静默合并（无标记选胜者）是公认反模式**。
+> 场景：点查产品（坐标 → 区县）的归属分歧处理；聚合统计的精度需求评估。
+> 结论：**本库 v1.1 已执行①+②：主表保留单 owner + boundary 旗不变（兼容性零破坏），新增 `h3_boundary_claims`（16,730 行多 owner 声明集，8,866 主声明一个不少）与 `h3_cells_res9_boundary`（62,062 个 res9 子格精判）**。澳门争议格实证：res8 force 归属在 res9 被几何修正为 6:1 分属花地玛/望德。统计分摊（dasymetric）挂起待运营报表需求。
+
+## 一、问题定性
+
+res 8 格 ~0.74 km²。全国 2,874 县的 DataV 多边形在共享边界处，一个 res 8 格的格心、顶点可能分属两县：
+
+```text
+   ┌───────┐
+   │ A 县   │
+   ├──●────┤──← 县界穿过格子
+   │ B 县   │     ● = 格心（在 A），但格子大部分在 B
+   └───────┘
+```
+
+- **格心规则**（boundary=0 的语义）：格心在 A → 归 A。点级误差 = 格内「B 侧区域」（可达半个格）；
+- **7 点投票**（boundary=1 的语义）：格心+6 顶点 ≥4 点在某县 → 归该县。误差区域缩小但不清零；
+- **固有性**：边界线穿过格子的亚米级区域永远模糊（除非用多边形 PIP 精判）——格网产品的边界误差是**固有的**，业界共识是显式化与细化，不是消灭。
+
+本库实测：13,917,430 格中 boundary=1 仅 **8,866（0.064%）**——绝大多数格格心确凿。
+
+## 二、四种业界实践
+
+| 实践 | 做法 | 具名对应 | 适用 |
+| --- | --- | --- | --- |
+| **① 多 owner + 主标志** | 竞争格存多行（每行一个 claim 的 adcode）+ `is_primary`；默认查 primary，精确场景取全候选 | 本项目 fence 侧设计哲学（围栏层级不互斥、多 owner、priority 裁决）的同构平移 | 点查产品的标准形态 |
+| **② 边界格层级细化** | 竞争格下钻 res9/10/12，子格各自归属；查询协议下钻 | 层级格网标准技术（S2 parent→children、H3 cell_to_children）；fence 的 11-cell 父链下钻同思想 | 精度需求 |
+| **③ 统计分摊（dasymetric / areal-weighted）** | 边界格指标按格内相交面积比**拆分**给两县 | WorldPop / GHSL 人口格网的业界金标准 | 聚合统计 |
+| **④ 在线 PIP 免离散化** | 点 → 多边形空间索引 + 精确判定，格网仅作索引 | Nominatim 式逆地理 | 有在线几何服务时 |
+| 反模式：**静默合并** | 无标记选一个胜者，隐藏不确定性 | —— | **禁止** |
+
+## 三、本库执行记录（v1.1，2026-12-14）
+
+### 3.1 多 owner 显式化：`h3_boundary_claims`
+
+对 8,866 个 boundary=1 格重算完整 claim 集（候选 = bbox 相交的县；claim = 格心命中 ∨ 7 点投票 ≥4；GEOS contains 不含边界点，与构建侧 shapely 同语义）：
+
+| 指标 | 值 |
+| --- | ---: |
+| 边界格 | 8,866 |
+| claim 行 | **16,730**（均值 1.89 owner/格——多数边界格恰有两个相邻县声明） |
+| 主声明（is_primary=1） | **8,866 = 边界格数（一个不少 ✓）** |
+| 备选 owner 行（is_primary=0） | 7,864 |
+| 表 | 主库 SQLite `h3_boundary_claims`（主表零改动） |
+
+**主声明保底设计**：重算用 DuckDB GEOS，与构建侧 shapely 2.2.0 存在版本差——首轮实测 6 个边界格的主声明投票差一票被过滤。修复 = 主表行 UNION 保底（主声明按构造成立，不依赖重算实现）。
+
+### 3.2 精度下钻：`h3_cells_res9_boundary`
+
+8,866 个边界格 × 7 子格 = **62,062 个 res9 子格**（+0.5% 存储）；子格**格心 PIP 全县判定**（bbox 预筛，不再投票——细化本身就是消歧）：
+
+| 指标 | 值 |
+| --- | ---: |
+| res9 子格 | 62,062（= 8,866 × 7 精确 ✓） |
+| 格心确凿（boundary=0） | 59,253（95.5%） |
+| 未解析（多边形缝隙，继承父主声明，boundary=1） | 2,809（4.5%） |
+| 相邻县多边形微重叠的去重 | 按 adcode 字典序取一（确定性） |
+
+### 3.3 实证案例：澳门争议格被 res9 几何修正
+
+res8 force 归属的争议格 `613633277321805823`（望德堂区 820003 以 force REPLACE 抢占，花地玛堂区 820001 有声明）：
+
+- **claims 表**：两行并立——820003（primary）+ 820001（vertex_votes=4）——分歧显式可见；
+- **res9 下钻**：7 个子格 **6 个归花地玛堂区、1 个归望德堂区**（全部格心确凿 boundary=0）——**res8 的 force 强制归属在 res9 被真实几何修正**（res8 时望德堂区以「极小单元优先」整格抢占，res9 显示该格主体其实在花地玛）；
+- 这就是「7 倍精度」的具体含义：不是抽象数字，是把错误归属的面积从整格缩到 1/7 子格。
+
+### 3.4 查询范式
+
+```python
+# 默认点查（主表，单 owner，零改动）:
+row = conn.execute('SELECT n.province,n.city,n.district,c.boundary '
+                   'FROM h3_cells_res8 c JOIN admin_names n ON c.adcode=n.adcode '
+                   'WHERE c.h3=?', (ci,)).fetchone()
+if row and row['boundary'] == 1:
+    # 需要分歧全貌: 多 owner 声明集
+    claims = conn.execute('SELECT c.adcode,n.district,c.is_primary,c.vertex_votes '
+                          'FROM h3_boundary_claims c JOIN admin_names n ON c.adcode=n.adcode '
+                          'WHERE c.h3=?', (ci,)).fetchall()
+    # 需要精度: 下钻 res9 子格
+    c9 = h3.latlng_to_cell(lat, lng, 9)   # 点所在子格
+    sub = conn.execute('SELECT adcode,boundary FROM h3_cells_res9_boundary WHERE h3=?',
+                       (h3.str_to_int(c9),)).fetchone()
+```
+
+## 四、适用矩阵
+
+| 产品形态 | 推荐处理 | 本库支持 |
+| --- | --- | --- |
+| 点查（坐标→区县） | ①多 owner + primary（或主表单 owner + boundary 旗）→ 需要更准时 ②下钻 res9 | **✅ 全部就位** |
+| 聚合统计（按省市区汇总） | ③边界格面积分摊（dasymetric） | ❌ 挂起——触发条件：运营报表按县聚合且对边界格精度有要求 |
+| 精确判定（法务级） | ④在线 PIP 对勘界线 | 超范围（勘界线为 2002 年全国勘界法定成果，DataV 是其近似） |
+
+## 五、遗留与后续
+
+- **统计分摊**：触发 = 运营报表按县聚合需求；实现 = 离线预计算 8,866 格 × 相邻县相交面积比（一次 DuckDB 任务）；
+- **res10 继续下钻**：62,062 子格中 boundary=1 的 2,809 个可再下钻 res10（~2 万格）——边际收益递减，按需；
+- **DataV 多边形缝隙**：res9 未解析的 2,809 格源于相邻县多边形间的微缝隙（非本库错误）——若 DataV 年更修复缝隙，数字自然下降；
+- **GEOS 版本差**：多 owner 重算用 DuckDB GEOS，与构建侧 shapely GEOS 存在版本差（fence 对比实验实证 9 格级翻转）——主表行 UNION 保底设计使其不影响 claim 完整性。
+
+## 六、参考
+
+- [Garcia-Molina & Salem《Sagas》(SIGMOD 1987)](https://www.cs.cornell.edu/andru/xsaga.pdf)——pivot/semantic lock 等术语源头（边界格的「语义锁」同构：boundary=1 即中间态标记）
+- [WorldPop](https://www.worldpop.org/) / [GHSL](https://ghsl.jrc.ec.europa.eu/)——格网-行政区分摊的业界金标准
+- [H3 官方：层级与父子关系](https://h3geo.org/docs/core-library/h3IndexingSpec)——cell_to_children 细化机制
+- [ZCTA 与 ZIP 的关系说明（US Census）](https://www.census.gov/programs-surveys/geography/about/glossary.html)——「以最细可用单元归属」的官方实践
+
+## 关联文档
+
+- [../README.md](../README.md)——数据集主文档（表结构 / 查询范式 / 质量锚点）
+- [admin-division-sources.md](admin-division-sources.md)——代码表来源
+- [geometry-data-sources.md](geometry-data-sources.md)——几何来源
+- [tiny-unit-boundary-sampling.md](tiny-unit-boundary-sampling.md)——极小单元兜底（force 路径的出处）
+- 围栏域多 owner 哲学：见 xa_ods_t_fence 仓 `docs/geofence-h3-design.md`（跨仓文字引用，不互链）
