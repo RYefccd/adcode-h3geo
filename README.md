@@ -203,6 +203,8 @@ parent7 = h3.cell_to_parent(cell, 7)
 | `dim_adcode.json` 体积 | 631 KB |
 | `data/` 总量 | 约 1.14 GB（推断：原 1.1 GB + Parquet 37 MB） |
 | 构建耗时 | 1,648 s（SQLite 驱动去重，峰值内存显著降低；浙江 11 市试点 2 s） |
+| verify_h3 校验耗时 | 50.1 s（2026-12-14 实测；三格式一致性 + 几何抽样 500+200） |
+| verify_sample selfcheck 300 样本耗时 | 138 s（2026-12-14 实测；纯 Python 射线法逐点 bbox 扫描为瓶颈） |
 
 校验结果：
 
