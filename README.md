@@ -248,3 +248,4 @@ parent7 = h3.cell_to_parent(cell, 7)
 - [docs/sqlite-point-lookup-duckdb-analytics.md](docs/sqlite-point-lookup-duckdb-analytics.md)——SQLite 线上点查与 DuckDB 分析查询的分工与示例
 - [docs/admin-division-sources.md](docs/admin-division-sources.md)——行政区划数据来源与版本管理（2024-2026 渠道变迁 / 国家地名信息库 / 乡级与年更路径）
 - [docs/geometry-data-sources.md](docs/geometry-data-sources.md)——几何数据来源（DataV 主源 URL 模式 / WGS84 对拍源 / 乡级缺口）
+- [docs/cube-quad-hilbert-design.md](docs/cube-quad-hilbert-design.md)——A 基型深潜：cube+quad+Hilbert 设计规格（quadratic 投影 / 哨兵位编码 / 跨面连续机制 / 官方量化数字）
