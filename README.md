@@ -53,23 +53,20 @@ uv run python -c "import h3, shapely, numpy, pyarrow"   # 验证四依赖
 ```bash
 cd /d/dataset/adcode-h3geo
 
-# 1. 复制源数据（仅需一次）
-cp /d/dataset/adcode-geohash/data/districts_raw.json data/
-cp -r /d/dataset/adcode-geohash/data/adcode_geojson data/adcode_geojson
+# 1. 复制源数据（仅需一次；源 = OSS 镜像——geohash 源仓已退役移除，重建不再依赖它）
+ossutil cp oss://ryefccd/adcode/districts_raw.json data/ --profile ryefccd -c ~/.ossutilconfig
+ossutil cp oss://ryefccd/adcode/admin_names.json data/ --profile ryefccd -c ~/.ossutilconfig
+ossutil cp oss://ryefccd/adcode/dim_adcode.json data/ --profile ryefccd -c ~/.ossutilconfig
+ossutil cp -r oss://ryefccd/adcode/adcode_geojson/ data/adcode_geojson --profile ryefccd -c ~/.ossutilconfig
 
-# 2. 导出名称表
-uv run tools/export_admin_names.py \
-  --source 'D:/dataset/adcode-geohash/data/geohash6_district.sqlite' \
-  --out data/admin_names.json
-uv run tools/export_dim_adcode.py
+# 2. 导出脚本（可选）：admin_names.json / dim_adcode.json 已由 OSS 直接提供，
+#    仅需从其他原始来源重建名称/维表时才跑
+# uv run tools/export_admin_names.py --source <源 sqlite> --out data/admin_names.json
+# uv run tools/export_dim_adcode.py
 
-# 3. 试点（浙江 11 个地级市）
-uv run build_h3.py --res 8 \
-  --sample 'D:/dataset/adcode-geohash/data/test_zhejiang.json' \
-  --out-sqlite data/pilot_res8.sqlite --out-json data/pilot_res8.json
-uv run tools/verify_h3.py \
-  --sqlite data/pilot_res8.sqlite --json data/pilot_res8.json \
-  --sample 'D:/dataset/adcode-geohash/test_zhejiang.json'
+# 3. 试点（可选）：浙江样本可由 districts_raw.json 过滤生成，或直接跳到全量
+# uv run build_h3.py --res 8 --sample data/test_zhejiang.json \
+#   --out-sqlite data/pilot_res8.sqlite --out-json data/pilot_res8.json
 
 # 4. 全量构建（sqlite / json / parquet 三件中间产物）
 uv run build_h3.py --res 8
@@ -350,7 +347,7 @@ else:                        # 边界格：精度下钻 + 分歧全貌
 - Parquet / SQLite 一致：rows=14,225,516，boundary=211,987，**match=True**
 - 几何抽样：`boundary=0` 抽 500 全部命中（ok=500，out=0）；`boundary=1` 抽 200 全部符合兜底语义（ok=200，out=0）
 
-与现有 geohash6 的 15,934,765 格同量级；cell ID 不同，不要求互转。
+与已退役的 geohash6 方案（15,934,765 格）同量级；cell ID 不同，不要求互转。
 
 极小单元处理：单元按多边形面积从小到大处理；澳门望德堂区 `820003` 比一个 res 8 cell 还小，采用 bbox 密集采样按采样点命中分配 4 个格，`boundary=1`，并覆盖相邻堂区原先占用的格。
 
